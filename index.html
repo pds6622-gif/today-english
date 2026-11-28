@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="theme-color" content="#4f8cff">
+  <title>하루영어</title>
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="icon" href="icon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-title" content="하루영어">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="ice.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo"><img src="icon-192.png" alt="">하루영어</div>
+    <div class="course" id="courseLabel"></div>
+  </header>
+
+  <div class="daynav" id="dayNav">
+    <button class="nav-btn" onclick="moveDay(-1)">◀ 이전</button>
+    <div class="day-box">
+      <div class="day-title" id="dayTitle">DAY 1</div>
+      <div class="day-sub" id="daySub"></div>
+    </div>
+    <button class="nav-btn" onclick="moveDay(1)">다음 ▶</button>
+  </div>
+
+  <main id="app"></main>
+
+  <div id="modal" class="modal hidden" onclick="if(event.target===this) closeModal()">
+    <div class="modal-box" id="modalBox"></div>
+  </div>
+
+  <nav class="bottomnav">
+    <button data-tab="list" onclick="go('list')">📋<span>오늘단어장</span></button>
+    <button data-tab="study" onclick="go('study')">🃏<span>오늘학습</span></button>
+    <button data-tab="games" onclick="go('games')">📝<span>테스트</span></button>
+    <button data-tab="mine" onclick="go('mine')">⭐<span>내단어장</span></button>
+    <button data-tab="settings" onclick="go('settings')">⚙️<span>설정</span></button>
+  </nav>
+
+  <script src="words.js"></script>
+  <script src="ice.js"></script>
+  <script src="app.js"></script>
+  <script>
+    // 인터넷 주소(GitHub Pages 등)로 열었을 때만 오프라인 저장 기능 사용
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,836 @@
+// ===== Today English (하루 영어) =====
+// 단어 데이터: words.js (WORD_DATA.E = 초등, WORD_DATA.M = 중등)
+// 사용자 데이터: localStorage (설정, 과정별 seq 순서, 과정별 DAY, 내 단어장)
+
+const COURSES = { E: "초등(800)", M: "중등(1800)" };
+let currentTab = "list";
+let G = null;          // 진행 중인 게임
+
+// ---------- 저장소 ----------
+const LS = {
+  get(key, def) {
+    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : def; }
+    catch (e) { return def; }
+  },
+  set(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+};
+
+const DEFAULT_SETTINGS = { course: "E", daily: 10, reviewDays: 2, voiceURI: "", rate: 0.9, autoRead: true };
+let settings = Object.assign({}, DEFAULT_SETTINGS, LS.get("te_settings", {}));
+let days = Object.assign({ E: 1, M: 1 }, LS.get("te_days", {}));   // 과정별 현재 DAY
+let seqMap = LS.get("te_seq", { E: null, M: null });                // 랜덤 섞은 seq {id: seq}
+let myWords = LS.get("te_mywords", []);                             // 내 단어장 id 목록
+let passMap = Object.assign({ E: {}, M: {} }, LS.get("te_pass", {})); // 과정별 DAY별 테스트 PASS {E: {"3": {ice:true,...}}}
+
+function save() {
+  LS.set("te_settings", settings);
+  LS.set("te_days", days);
+  LS.set("te_seq", seqMap);
+  LS.set("te_mywords", myWords);
+  LS.set("te_pass", passMap);
+}
+
+// ---------- PASS / 하루 완료 ----------
+const PASS_IMG = '<img class="pass-img" src="pass.svg" alt="PASS">';
+function passOf(d) { return (passMap[settings.course] || {})[d] || {}; }
+function isPassed(type, d) { return !!passOf(d == null ? currentDay() : d)[type]; }
+function isDayDone(d) { const p = passOf(d); return GAMES.every(g => p[g.type]); }
+function markPass(type, d) {
+  const c = settings.course;
+  if (!passMap[c]) passMap[c] = {};
+  if (!passMap[c][d]) passMap[c][d] = {};
+  const before = isDayDone(d);
+  passMap[c][d][type] = true;
+  save();
+  return !before && isDayDone(d);      // 이번에 하루가 완료됐는지
+}
+function resetPass() {
+  if (!confirm("모든 과정의 테스트 PASS와 DAY 완료 기록을 지울까요?")) return;
+  passMap = { E: {}, M: {} };
+  save();
+  toast("완료내역을 초기화했어요");
+  refresh();
+}
+
+// ---------- 단어 / seq ----------
+const BY_ID = {};
+Object.keys(WORD_DATA).forEach(c => WORD_DATA[c].forEach(w => { BY_ID[w.id] = w; }));
+function findWord(id) { return BY_ID[id]; }
+
+function seqOf(w) {
+  const m = seqMap[w.id[0]];
+  return (m && m[w.id] != null) ? m[w.id] : w.seq;
+}
+
+// 선택된 과정의 단어를 seq 순으로
+let sortedCache = { key: "", list: [] };
+function sortedWords() {
+  const c = settings.course;
+  const key = c + "|" + (seqMap[c] ? "r" + seqMap[c]._v : "d");
+  if (sortedCache.key !== key) {
+    sortedCache = { key, list: WORD_DATA[c].slice().sort((a, b) => seqOf(a) - seqOf(b)) };
+  }
+  return sortedCache.list;
+}
+
+function shuffleSeq() {
+  const c = settings.course;
+  const nums = shuffle(WORD_DATA[c].map((_, i) => i + 1));
+  const m = { _v: Date.now() };
+  WORD_DATA[c].forEach((w, i) => { m[w.id] = nums[i]; });
+  seqMap[c] = m;
+  days[c] = 1;
+  save();
+}
+function resetSeq() {
+  seqMap[settings.course] = null;
+  days[settings.course] = 1;
+  save();
+}
+
+// ---------- DAY 계산 ----------
+function maxDay() { return Math.max(1, Math.ceil(sortedWords().length / settings.daily)); }
+
+function newWordsOfDay(d) {
+  const n = settings.daily;
+  return sortedWords().slice((d - 1) * n, d * n);
+}
+
+// DAY d: 신출 = d일차 단어, 복습 = 이전 reviewDays일 동안의 신출 단어
+function todaySet() {
+  const d = currentDay();
+  const fresh = newWordsOfDay(d).map(w => ({ w, type: "new" }));
+  const review = [];
+  for (let k = 1; k <= settings.reviewDays; k++) {
+    if (d - k < 1) break;
+    newWordsOfDay(d - k).forEach(w => review.push({ w, type: "rev", fromDay: d - k }));
+  }
+  return { fresh, review, all: fresh.concat(review) };
+}
+
+// 현재 DAY가 범위를 벗어나거나 오류면 1로 초기화
+function currentDay() {
+  const c = settings.course;
+  let d = Number(days[c]);
+  if (!Number.isInteger(d) || d < 1 || d > maxDay()) {
+    d = 1; days[c] = 1; save();
+  }
+  return d;
+}
+
+function moveDay(delta) {
+  const c = settings.course;
+  const d = currentDay() + delta;
+  if (d < 1 || d > maxDay()) return;
+  days[c] = d;
+  save();
+  studyIdx = 0;
+  refresh();
+}
+
+function updateDayNav() {
+  const d = currentDay();
+  const set = todaySet();
+  document.getElementById("dayTitle").innerHTML = "DAY " + d + (isDayDone(d) ? PASS_IMG : "");
+  document.getElementById("daySub").textContent =
+    `신출 ${set.fresh.length} · 복습 ${set.review.length} · 총 ${set.all.length}개  (${d}/${maxDay()})`;
+  const btns = document.querySelectorAll(".daynav .nav-btn");
+  btns[0].disabled = d <= 1;
+  btns[1].disabled = d >= maxDay();
+  document.getElementById("courseLabel").textContent = COURSES[settings.course];
+}
+
+// ---------- 공통 ----------
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function toast(msg) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2000);
+}
+const $app = () => document.getElementById("app");
+
+// ---------- 듣기 (TTS) ----------
+let voices = [];
+function loadVoices() {
+  if (!("speechSynthesis" in window)) return;
+  const all = speechSynthesis.getVoices();
+  voices = all.filter(v => v.lang && v.lang.toLowerCase().startsWith("en"));
+  if (currentTab === "settings") renderVoiceOptions();
+}
+if ("speechSynthesis" in window) {
+  loadVoices();
+  speechSynthesis.onvoiceschanged = loadVoices;
+}
+function speak(text) {
+  if (!("speechSynthesis" in window)) { toast("이 브라우저는 음성 읽기를 지원하지 않아요"); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-US";
+  u.rate = settings.rate;
+  const v = voices.find(v => v.voiceURI === settings.voiceURI);
+  if (v) { u.voice = v; u.lang = v.lang; }
+  speechSynthesis.speak(u);
+}
+function speakId(id, field) { const w = findWord(id); if (w) speak(w[field || "word"]); }
+// 자동 읽기 (설정에서 끈 경우 읽지 않음)
+function autoSpeak(text, delay) {
+  if (!settings.autoRead) return;
+  setTimeout(() => speak(text), delay || 0);
+}
+
+// ---------- 효과음 (파일 없이 Web Audio로 생성) ----------
+let audioCtx = null;
+function tone(freq, start, dur, type, vol) {
+  const ctx = audioCtx;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.value = freq;
+  const t = ctx.currentTime + start;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(ctx.destination);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+function sweep(f1, f2, start, dur, type, vol) {
+  const ctx = audioCtx, o = ctx.createOscillator(), g = ctx.createGain();
+  const t = ctx.currentTime + start;
+  o.type = type; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.05);
+}
+function noise(start, dur, vol) {
+  const ctx = audioCtx, len = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+  const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  f.type = "lowpass"; f.frequency.value = 1400; g.gain.value = vol;
+  src.buffer = buf; src.connect(f); f.connect(g); g.connect(ctx.destination);
+  src.start(ctx.currentTime + start);
+}
+function playSound(kind) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    if (kind === "ok") {          // 띵동: 높은음 → 낮은음
+      tone(1318.5, 0, 0.45, "sine", 0.35);
+      tone(1046.5, 0.22, 0.7, "sine", 0.35);
+    } else if (kind === "jump") { // 뿅: 올라가는 소리
+      sweep(320, 760, 0, 0.16, "triangle", 0.25);
+    } else if (kind === "splash") { // 풍덩: 낮은 소리 + 물 튀는 잡음
+      sweep(220, 60, 0, 0.35, "sine", 0.4);
+      noise(0.02, 0.7, 0.35);
+    } else if (kind === "fanfare") {
+      [523.3, 659.3, 784, 1046.5].forEach((f, i) => tone(f, i * 0.13, 0.35, "triangle", 0.25));
+      tone(1046.5, 0.55, 0.8, "sine", 0.25);
+    } else {                      // 땡: 낮고 탁한 부저음
+      tone(196, 0, 0.55, "square", 0.18);
+      tone(207.7, 0, 0.55, "square", 0.12);
+    }
+  } catch (e) {}
+}
+
+// ---------- 내 단어장 ----------
+function isMine(id) { return myWords.includes(id); }
+function toggleMine(id) {
+  if (isMine(id)) {
+    myWords = myWords.filter(x => x !== id);
+    toast("내 단어장에서 뺐어요");
+  } else {
+    const w = findWord(id);
+    const dup = myWords.map(findWord).find(m => m && m.word.toLowerCase() === w.word.toLowerCase());
+    if (dup) { toast(`이미 등록된 단어예요 (${dup.id})`); return; }
+    myWords.push(id);
+    toast("내 단어장에 넣었어요 ⭐");
+  }
+  save();
+  // 화면 전체를 다시 그리지 않고 별 표시만 갱신 (게임/카드 진행 유지)
+  document.querySelectorAll(`[data-star="${id}"]`).forEach(b => b.classList.toggle("on", isMine(id)));
+  if (currentTab === "mine" && !G_active()) refresh(true);
+}
+function G_active() { return G !== null; }
+
+// ---------- 화면 이동 ----------
+function go(tab) {
+  currentTab = tab;
+  G = null;
+  document.querySelectorAll(".bottomnav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  window.scrollTo(0, 0);
+  refresh();
+}
+function refresh(keepScroll) {
+  const y = window.scrollY;
+  const showNav = ["list", "study", "games"].includes(currentTab);
+  document.getElementById("dayNav").classList.toggle("hidden", !showNav);
+  updateDayNav();
+  if (currentTab === "list") renderList();
+  else if (currentTab === "study") renderStudy();
+  else if (currentTab === "games") renderGames();
+  else if (currentTab === "mine") renderMine();
+  else if (currentTab === "settings") renderSettings();
+  if (keepScroll) window.scrollTo(0, y);
+}
+
+// ---------- 단어 한 줄 ----------
+function wordRow(w, type) {
+  const tag = type === "new" ? '<span class="tag new">신출</span>' : type === "rev" ? '<span class="tag rev">복습</span>' : "";
+  return `
+    <div class="word-item">
+      <div class="txt" onclick="showDetail('${w.id}')">
+        <div class="w">${esc(w.word)}${tag}</div>
+        <div class="m">${esc(w.meaning)}</div>
+      </div>
+      <button class="icon-btn" onclick="speakId('${w.id}')">🔊</button>
+      <button class="star ${isMine(w.id) ? "on" : ""}" data-star="${w.id}" onclick="toggleMine('${w.id}')">★</button>
+    </div>`;
+}
+
+// ---------- 오늘 단어장 ----------
+function renderList() {
+  const set = todaySet();
+  $app().innerHTML = `
+    <div class="section-title">🆕 신출 단어 ${set.fresh.length}개</div>
+    ${set.fresh.map(x => wordRow(x.w, "new")).join("") || '<div class="empty">신출 단어가 없어요</div>'}
+    ${settings.reviewDays > 0 ? `
+      <div class="section-title">🔁 복습 단어 ${set.review.length}개</div>
+      ${set.review.map(x => wordRow(x.w, "rev")).join("") || '<div class="empty">복습할 단어가 아직 없어요 (DAY 1)</div>'}` : ""}
+  `;
+}
+
+// ---------- 오늘 학습 (카드) ----------
+let studyIdx = 0;
+let hideMeaning = false;
+
+function renderStudy() {
+  const list = todaySet().all;
+  if (!list.length) { $app().innerHTML = '<div class="empty">학습할 단어가 없어요</div>'; return; }
+  if (studyIdx >= list.length) studyIdx = list.length - 1;
+  if (studyIdx < 0) studyIdx = 0;
+  const { w, type } = list[studyIdx];
+  const pct = ((studyIdx + 1) / list.length) * 100;
+
+  $app().innerHTML = `
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <span class="sub">${studyIdx + 1} / ${list.length}</span>
+      <button class="chip ${hideMeaning ? "on" : ""}" onclick="hideMeaning=!hideMeaning; renderStudy()">🙈 뜻 가리기</button>
+    </div>
+    <div class="progress-bar"><div style="width:${pct}%"></div></div>
+
+    <div class="card study-card ${hideMeaning ? "hide-meaning" : ""}" id="studyCard">
+      <div class="card-top">
+        <span class="tag ${type === "new" ? "new" : "rev"}" style="margin:0">${type === "new" ? "신출" : "복습"}</span>
+        <span class="sub">${esc(w.id)}</span>
+        <button class="star ${isMine(w.id) ? "on" : ""}" data-star="${w.id}" onclick="toggleMine('${w.id}')">★</button>
+      </div>
+      <div class="word-title">${esc(w.word)}</div>
+      <div class="center sub">${esc(w.phonetic)}</div>
+      <div class="pos">${esc(w.pos)}</div>
+      <div class="center"><button class="icon-btn" style="margin-top:8px" onclick="speakId('${w.id}')">🔊</button></div>
+      <div class="meaning" onclick="revealCard()">${esc(w.meaning)}</div>
+      <div class="example">
+        <div class="row"><div class="en" style="flex:1">${esc(w.example)}</div>
+          <button class="icon-btn" onclick="speakId('${w.id}', 'example')">🔊</button></div>
+        <div class="ko" onclick="revealCard()">${esc(w.example_ko)}</div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <button class="btn gray" onclick="studyMove(-1)" ${studyIdx === 0 ? "disabled" : ""}>◀ 이전 카드</button>
+      <button class="btn" onclick="studyMove(1)">${studyIdx === list.length - 1 ? "처음으로 ↺" : "다음 카드 ▶"}</button>
+    </div>
+  `;
+  autoSpeak(w.word, 250);
+}
+function revealCard() { const c = document.getElementById("studyCard"); if (c) c.classList.remove("hide-meaning"); }
+function studyMove(delta) {
+  const len = todaySet().all.length;
+  studyIdx += delta;
+  if (studyIdx >= len) studyIdx = 0;
+  renderStudy();
+}
+
+// ---------- 내 단어장 ----------
+function renderMine() {
+  const list = myWords.map(findWord).filter(Boolean);
+  $app().innerHTML = `
+    <h2>⭐ 내 단어장 <span class="sub">${list.length}개</span></h2>
+    ${list.length ? list.map(w => wordRow(w)).join("") : '<div class="empty">오늘단어장이나 학습 카드에서 ★을 누르면 여기에 모여요</div>'}
+    ${list.length >= 4 ? `<div class="section-title">내 단어로 테스트하기</div>
+      <div class="grid2">${GAMES.map(g => `<button class="btn gray" onclick="startGame('${g.type}', 'mine')">${g.icon} ${g.title}</button>`).join("")}</div>` : ""}
+  `;
+}
+
+// ---------- 상세 ----------
+function showDetail(id) {
+  const w = findWord(id);
+  if (!w) return;
+  document.getElementById("modalBox").innerHTML = `
+    <div class="row" style="justify-content:space-between">
+      <button class="star ${isMine(w.id) ? "on" : ""}" data-star="${w.id}" onclick="toggleMine('${w.id}')">★</button>
+      <span class="sub">${esc(w.id)} · seq ${seqOf(w)}</span>
+      <button class="btn small gray" onclick="closeModal()">닫기 ✕</button>
+    </div>
+    <div class="word-title" style="margin-top:10px">${esc(w.word)} <button class="icon-btn" onclick="speakId('${w.id}')">🔊</button></div>
+    <div class="center sub">${esc(w.phonetic)} · ${esc(w.pos)}</div>
+    <div class="center" style="font-size:20px;font-weight:800;margin:10px 0">${esc(w.meaning)}</div>
+    <div class="example">
+      <div class="row"><div class="en" style="flex:1">${esc(w.example)}</div>
+        <button class="icon-btn" onclick="speakId('${w.id}', 'example')">🔊</button></div>
+      <div class="ko">${esc(w.example_ko)}</div>
+    </div>`;
+  document.getElementById("modal").classList.remove("hidden");
+}
+function closeModal() { document.getElementById("modal").classList.add("hidden"); }
+
+// ---------- 설정 ----------
+function renderSettings() {
+  $app().innerHTML = `
+    <h2>⚙️ 설정</h2>
+    <div class="card">
+      <div class="set-item">
+        <label>학습 선택</label>
+        <select id="s_course" onchange="changeCourse(this.value)">
+          ${Object.keys(COURSES).map(c => `<option value="${c}" ${settings.course === c ? "selected" : ""}>${COURSES[c]}</option>`).join("")}
+        </select>
+        <div class="help">과정마다 DAY와 학습 순서를 따로 기억해요. (현재 DAY ${currentDay()})</div>
+      </div>
+
+      <div class="set-item">
+        <label>랜덤 섞기</label>
+        <div class="grid2">
+          <button class="btn orange" onclick="doShuffle()">🔀 랜덤 섞기</button>
+          <button class="btn gray" onclick="doResetSeq()">↩ 원래 순서</button>
+        </div>
+        <div class="help">${COURSES[settings.course]} 단어의 학습 순서를 바꾸고 DAY 1부터 시작해요. 현재: ${seqMap[settings.course] ? "랜덤 순서" : "기본 순서"}</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="set-item">
+        <label>하루 신출단어 (개)</label>
+        <input id="s_daily" type="number" inputmode="numeric" min="1" step="1" value="${settings.daily}">
+        <div class="err" id="e_daily"></div>
+      </div>
+      <div class="set-item">
+        <label>복습 일수 (일)</label>
+        <input id="s_review" type="number" inputmode="numeric" min="0" step="1" value="${settings.reviewDays}">
+        <div class="help">0이면 복습 없이 신출만 공부해요.</div>
+        <div class="err" id="e_review"></div>
+      </div>
+      <button class="btn" onclick="saveStudySettings()">저장하기</button>
+    </div>
+
+    <div class="card">
+      <div class="set-item">
+        <label>영어단어 자동읽기</label>
+        <select id="s_auto" onchange="settings.autoRead=(this.value==='Y'); save(); toast('자동읽기 ' + (settings.autoRead ? '켬' : '끔'))">
+          <option value="Y" ${settings.autoRead ? "selected" : ""}>예 (카드·게임에서 자동으로 읽어줘요)</option>
+          <option value="N" ${!settings.autoRead ? "selected" : ""}>아니오 (🔊 버튼을 누를 때만)</option>
+        </select>
+      </div>
+      <div class="set-item">
+        <label>목소리</label>
+        <select id="s_voice" onchange="settings.voiceURI=this.value; save()"></select>
+      </div>
+      <div class="set-item">
+        <label>속도 <span id="rateVal">${settings.rate.toFixed(1)}</span>배</label>
+        <input id="s_rate" type="range" min="0.5" max="1.5" step="0.1" value="${settings.rate}"
+          oninput="settings.rate=Number(this.value); document.getElementById('rateVal').textContent=settings.rate.toFixed(1)"
+          onchange="save()">
+      </div>
+      <button class="btn gray" onclick="speak('Hello! Nice to meet you. Let\\'s study English together.')">🔊 들어보기</button>
+    </div>
+
+    <div class="card">
+      <div class="set-item">
+        <label>완료내역 초기화</label>
+        <button class="btn orange" onclick="resetPass()">🗑 완료내역 초기화</button>
+        <div class="help">테스트 PASS와 DAY 완료 표시를 모두 지워요. (단어 순서·DAY·내 단어장은 그대로)</div>
+      </div>
+    </div>
+  `;
+  renderVoiceOptions();
+}
+
+function renderVoiceOptions() {
+  const sel = document.getElementById("s_voice");
+  if (!sel) return;
+  sel.innerHTML = `<option value="">기본 목소리</option>` +
+    voices.map(v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === settings.voiceURI ? "selected" : ""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("");
+}
+
+function changeCourse(c) {
+  settings.course = c;
+  studyIdx = 0;
+  save();
+  toast(COURSES[c] + "로 바꿨어요");
+  refresh();
+}
+
+function doShuffle() {
+  if (!confirm(COURSES[settings.course] + " 단어 순서를 랜덤으로 섞을까요?\nDAY 1부터 다시 시작해요.")) return;
+  shuffleSeq();
+  studyIdx = 0;
+  toast("순서를 섞었어요 🔀 DAY 1부터 시작!");
+  refresh();
+}
+function doResetSeq() {
+  if (!confirm("원래 순서(id 순)로 되돌릴까요?\nDAY 1부터 다시 시작해요.")) return;
+  resetSeq();
+  studyIdx = 0;
+  toast("원래 순서로 되돌렸어요");
+  refresh();
+}
+
+function saveStudySettings() {
+  const dRaw = document.getElementById("s_daily").value.trim();
+  const rRaw = document.getElementById("s_review").value.trim();
+  const daily = Number(dRaw), review = Number(rRaw);
+  document.getElementById("e_daily").textContent = "";
+  document.getElementById("e_review").textContent = "";
+  let ok = true;
+  if (dRaw === "" || !Number.isInteger(daily) || daily <= 0) {
+    document.getElementById("e_daily").textContent = "1 이상의 정수를 입력하세요 (필수)"; ok = false;
+  }
+  if (rRaw === "" || !Number.isInteger(review) || review < 0) {
+    document.getElementById("e_review").textContent = "0 이상의 정수를 입력하세요"; ok = false;
+  }
+  if (!ok) return;
+
+  settings.daily = daily;
+  settings.reviewDays = review;
+  // DAY 유지, 범위는 새 개수로 다시 계산. 범위를 벗어나면 DAY 1로 초기화
+  let reset = false;
+  Object.keys(COURSES).forEach(c => {
+    const max = Math.max(1, Math.ceil(WORD_DATA[c].length / daily));
+    const d = Number(days[c]);
+    if (!Number.isInteger(d) || d < 1 || d > max) { days[c] = 1; reset = true; }
+  });
+  save();
+  studyIdx = 0;
+  toast(reset ? "저장했어요. DAY가 범위를 벗어나 DAY 1로 초기화했어요" : "저장했어요 ✅");
+  refresh();
+}
+
+// ---------- 게임 ----------
+const GAMES = [
+  { type: "ice", icon: "🐧", title: "점프점프 아이스", desc: "영어→뜻 5문제 + 뜻→영어 5문제를 섞어서 얼음 건너기" },
+  { type: "spell", icon: "🔤", title: "철자 맞추기", desc: "뜻을 보고 알파벳을 순서대로 누르기" },
+  { type: "blank", icon: "📝", title: "예문 빈칸 채우기", desc: "예문 속 빈칸에 들어갈 단어 고르기" },
+  { type: "sentence", icon: "🧩", title: "예문 만들기", desc: "한글 문장을 보고 영어 단어를 순서대로 놓기" }
+];
+const GAME_SIZE = 10;
+const PASS_RATE = 0.8;   // 철자·빈칸·예문: 80% 이상 맞히면 PASS (점프점프 아이스: 도착하면 PASS)
+
+function renderGames() {
+  const n = todaySet().all.length;
+  const d = currentDay();
+  const cnt = GAMES.filter(g => isPassed(g.type, d)).length;
+  $app().innerHTML = `
+    <div class="sub" style="margin-bottom:6px">오늘 단어 ${n}개 중 최대 ${GAME_SIZE}문제가 나와요.</div>
+    <div class="test-status ${cnt === GAMES.length ? "done" : ""}">
+      ${cnt === GAMES.length ? "🎉 DAY " + d + " 완료! 오늘 하루 영어를 끝냈어요" : `PASS ${cnt} / ${GAMES.length} · 모두 PASS하면 DAY ${d} 완료`}
+    </div>
+    <div class="game-menu">
+      ${GAMES.map(g => `
+        <button class="card" style="width:100%" onclick="startGame('${g.type}', 'today')">
+          <div class="gi">${g.icon}</div>
+          <div style="flex:1"><div class="gt">${g.title}</div><div class="gd">${g.desc}</div></div>
+          ${isPassed(g.type, d) ? PASS_IMG : ""}
+        </button>`).join("")}
+    </div>
+    <div class="help" style="margin-top:4px">PASS 기준: 점프점프 아이스는 도착, 나머지는 ${PASS_RATE * 100}% 이상 정답</div>`;
+}
+
+// 철자 게임: 알파벳만 있는 단어
+function spellable(w) { return /^[a-zA-Z]+$/.test(w.word); }
+
+// 예문 빈칸: 단어(괄호 변형 포함)와 간단한 변화형(s, es, ed, d, ing, ies, ied)을 찾음
+function blankOf(w) {
+  if (!w.example) return null;
+  const base = w.word.replace(/\(.*?\)/g, "").trim();
+  const full = w.word.replace(/[()]/g, "").trim();
+  const inner = (w.word.match(/\((.*?)\)/) || [])[1];
+  const cands = [...new Set([full, base, inner].filter(Boolean))].sort((a, b) => b.length - a.length);
+  for (const c of cands) {
+    const e = c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const stemY = /y$/i.test(c) ? "|" + e.slice(0, -1) + "(?:ies|ied)" : "";
+    const stemE = /e$/i.test(c) ? "|" + e.slice(0, -1) + "ing" : "";
+    const dbl = /[^aeiou][aeiou][bdgmnprt]$/i.test(c) ? "|" + e + e.slice(-1) + "(?:ed|ing|er)" : "";
+    const re = new RegExp("\\b(?:" + e + "(?:s|es|ed|d|ing)?" + stemY + stemE + dbl + ")\\b", "i");
+    const m = w.example.match(re);
+    if (m) return { before: w.example.slice(0, m.index), answer: m[0], after: w.example.slice(m.index + m[0].length) };
+  }
+  return null;
+}
+
+// 예문 만들기: 예문을 단어 단위로 나눔 (문장부호 . , ! ? 는 떼어냄)
+function sentenceTokens(w) {
+  return (w.example || "").trim().split(/\s+/).map(t => t.replace(/[.,!?;:"]+$/g, "").replace(/^"+/, "")).filter(Boolean);
+}
+
+// 철자 맞추기: 단어에 없는 알파벳 2개를 섞어 넣음
+function decoyLetters(word, n) {
+  const inWord = new Set(word.toLowerCase());
+  const rest = "abcdefghijklmnopqrstuvwxyz".split("").filter(c => !inWord.has(c));
+  return shuffle(rest).slice(0, n);
+}
+
+function usableFor(type, w) {
+  if (type === "spell") return spellable(w);
+  if (type === "blank") return !!blankOf(w);
+  if (type === "sentence") return sentenceTokens(w).length >= 2;
+  return true;
+}
+
+// 보기: 같은 과정에서 같은 품사를 우선으로 3개
+function pickChoices(answer, field) {
+  const pool = shuffle(WORD_DATA[answer.id[0]].filter(w => w.id !== answer.id && w[field] !== answer[field]));
+  const same = pool.filter(w => w.pos === answer.pos);
+  const picked = [];
+  for (const w of same.concat(pool)) {
+    if (picked.length >= 3) break;
+    if (!picked.some(p => p[field] === w[field])) picked.push(w);
+  }
+  return shuffle([answer].concat(picked));
+}
+
+function startGame(type, source, customList) {
+  let pool = customList || (source === "mine" ? myWords.map(findWord).filter(Boolean) : todaySet().all.map(x => x.w));
+  const usable = pool.filter(w => usableFor(type, w));
+  if (!usable.length) { toast("이 테스트에 쓸 수 있는 단어가 없어요"); return; }
+  const g = GAMES.find(x => x.type === type);
+  G = { type, source, title: g.icon + " " + g.title, list: shuffle(usable).slice(0, GAME_SIZE), idx: 0, score: 0, wrong: [], answered: false,
+        official: source === "today" && !customList, day: currentDay() };   // 오늘 테스트 전체 문제로 푼 경우만 PASS 기록
+  if (type === "ice") {
+    // 앞 절반은 영어→뜻(한글), 뒤 절반은 뜻→영어 로 정한 뒤 순서를 섞음 (10문제면 5+5)
+    const half = Math.ceil(G.list.length / 2);
+    const items = shuffle(G.list.map((w, i) => ({ w, mode: i < half ? "meaning" : "word" })));
+    G.list = items.map(x => x.w);
+    G.modes = items.map(x => x.mode);
+  }
+  document.getElementById("dayNav").classList.add("hidden");
+  loadIceSounds();                 // 정답/오답 효과음 파일 (sounds 폴더)
+  unlockIceSounds();               // 휴대폰: 버튼을 누른 순간에 소리 준비
+  if (type === "ice") { openIce(); return; }
+  renderQuestion();
+}
+
+function gameHeader() {
+  const pct = (G.idx / G.list.length) * 100;
+  return `
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <b>${G.title}</b>
+      <span class="sub">${G.idx + 1} / ${G.list.length} · 맞힘 ${G.score}</span>
+    </div>
+    <div class="progress-bar"><div style="width:${pct}%"></div></div>`;
+}
+
+function choiceButtons(w, field) {
+  return `<div class="choices">${pickChoices(w, field).map(c =>
+    `<button class="choice" data-id="${c.id}" onclick="answer('${c.id}')">${esc(c[field])}</button>`).join("")}</div>`;
+}
+
+function renderQuestion() {
+  G.answered = false;
+  const w = G.list[G.idx];
+  let body = "";
+  if (G.type === "meaning") {
+    body = `
+      <div class="card center">
+        <div class="word-title">${esc(w.word)}</div>
+        <div class="sub">${esc(w.phonetic)}</div>
+        <button class="icon-btn" style="margin-top:6px" onclick="speakId('${w.id}')">🔊</button>
+      </div>` + choiceButtons(w, "meaning");
+    autoSpeak(w.word, 300);
+  } else if (G.type === "word") {
+    body = `
+      <div class="card center">
+        <div class="question" style="font-size:26px">${esc(w.meaning)}</div>
+        <div class="sub">${esc(w.pos)}</div>
+      </div>` + choiceButtons(w, "word");
+  } else if (G.type === "spell") {
+    G.spell = { letters: shuffle(w.word.toLowerCase().split("").concat(decoyLetters(w.word, 2))), typed: [] };
+    body = `
+      <div class="card center">
+        <div class="question">${esc(w.meaning)}</div>
+        <div class="sub">${esc(w.pos)} · ${w.word.length}글자</div>
+      </div>
+      <div class="spell-answer" id="spellAnswer"></div>
+      <div class="letters" id="letters"></div>
+      <div class="grid2" style="margin-top:14px">
+        <button class="btn gray" onclick="spellBack()">⌫ 지우기</button>
+        <button class="btn gray" onclick="speakId('${w.id}')">🔊 힌트 듣기</button>
+      </div>`;
+  } else if (G.type === "blank") {
+    G.blank = blankOf(w);
+    body = `
+      <div class="card">
+        <div class="blank-sentence">${esc(G.blank.before)}<span class="blank" id="blankSpot">&nbsp;?&nbsp;</span>${esc(G.blank.after)}</div>
+        <div class="center sub" style="margin-top:8px">${esc(w.example_ko)}</div>
+      </div>` + choiceButtons(w, "word");
+  } else if (G.type === "sentence") {
+    const tokens = sentenceTokens(w);
+    G.sent = { answer: tokens, tokens: shuffle(tokens), picked: [] };
+    body = `
+      <div class="card center">
+        <div class="question">${esc(w.example_ko)}</div>
+        <div class="sub">단어 ${tokens.length}개를 순서대로 눌러요</div>
+      </div>
+      <div class="sent-answer" id="sentAnswer"></div>
+      <div class="sent-tokens" id="sentTokens"></div>
+      <div class="grid2" style="margin-top:14px">
+        <button class="btn gray" onclick="sentBack()">⌫ 지우기</button>
+        <button class="btn gray" onclick="sentReset()">↺ 처음부터</button>
+      </div>`;
+  }
+  $app().innerHTML = gameHeader() + body + `<div id="after"></div>`;
+  if (G.type === "spell") drawSpell();
+  if (G.type === "sentence") drawSentence();
+}
+
+function answer(chosenId) {
+  if (G.answered) return;
+  G.answered = true;
+  const w = G.list[G.idx];
+  const ok = chosenId === w.id;
+  document.querySelectorAll(".choice").forEach(btn => {
+    btn.disabled = true;
+    if (btn.dataset.id === w.id) btn.classList.add("ok");
+    else if (btn.dataset.id === chosenId) btn.classList.add("bad");
+  });
+  if (G.type === "blank") document.getElementById("blankSpot").textContent = G.blank.answer;
+  finishQuestion(ok);
+}
+
+function drawSpell() {
+  const w = G.list[G.idx], s = G.spell;
+  document.getElementById("spellAnswer").innerHTML =
+    w.word.split("").map((_, i) => `<span>${s.typed[i] != null ? esc(s.letters[s.typed[i]]) : ""}</span>`).join("");
+  document.getElementById("letters").innerHTML =
+    s.letters.map((ch, i) => `<button class="letter" ${s.typed.includes(i) || G.answered ? "disabled" : ""} onclick="spellTap(${i})">${esc(ch)}</button>`).join("");
+}
+function spellTap(i) {
+  if (G.answered) return;
+  G.spell.typed.push(i);
+  const w = G.list[G.idx];
+  if (G.spell.typed.length === w.word.length) {
+    G.answered = true;
+    drawSpell();
+    finishQuestion(G.spell.typed.map(k => G.spell.letters[k]).join("") === w.word.toLowerCase());
+  } else drawSpell();
+}
+function spellBack() { if (!G.answered) { G.spell.typed.pop(); drawSpell(); } }
+
+// ---------- 예문 만들기 ----------
+function drawSentence() {
+  const s = G.sent;
+  document.getElementById("sentAnswer").innerHTML = s.picked.length
+    ? s.picked.map((k, i) => `<button class="sent-chip placed" ${G.answered ? "disabled" : ""} onclick="sentRemove(${i})">${esc(s.tokens[k])}</button>`).join("")
+    : '<span class="sub">여기에 문장이 만들어져요</span>';
+  document.getElementById("sentTokens").innerHTML =
+    s.tokens.map((t, k) => `<button class="sent-chip" ${s.picked.includes(k) || G.answered ? "disabled" : ""} onclick="sentTap(${k})">${esc(t)}</button>`).join("");
+}
+function sentTap(k) {
+  if (G.answered) return;
+  const s = G.sent;
+  s.picked.push(k);
+  if (s.picked.length === s.tokens.length) {
+    G.answered = true;
+    const made = s.picked.map(i => s.tokens[i]);
+    const ok = made.join(" ").toLowerCase() === s.answer.join(" ").toLowerCase();
+    drawSentence();
+    document.getElementById("sentAnswer").classList.add(ok ? "ok" : "bad");
+    finishQuestion(ok);
+  } else drawSentence();
+}
+function sentRemove(i) { if (!G.answered) { G.sent.picked.splice(i, 1); drawSentence(); } }   // 놓은 단어를 누르면 빼기
+function sentBack() { if (!G.answered) { G.sent.picked.pop(); drawSentence(); } }
+function sentReset() { if (!G.answered) { G.sent.picked = []; drawSentence(); } }
+
+function finishQuestion(ok) {
+  const w = G.list[G.idx];
+  if (ok) G.score++; else G.wrong.push(w);
+  const readText = (G.type === "blank" || G.type === "sentence") ? w.example : w.word;
+  if (G.type === "meaning" || G.type === "word") {
+    playSound(ok ? "ok" : "bad");
+    autoSpeak(readText, 900);         // 효과음이 끝난 뒤 읽기
+  } else {
+    // 철자 맞추기 · 예문 빈칸 채우기 · 예문 만들기: 효과음 파일 → 끝난 뒤 읽기
+    playIce(ok ? "correct" : "wrong");
+    autoSpeak(readText, ok ? 1300 : 1800);
+  }
+  const last = G.idx === G.list.length - 1;
+  document.getElementById("after").innerHTML = `
+    <div class="feedback ${ok ? "ok" : "bad"}">${ok ? "정답! 🎉" : "아쉬워요 😅"}</div>
+    ${G.type === "sentence"
+      ? `<div class="example center" style="margin-bottom:10px"><div class="en">${esc(w.example)}</div><div class="ko">${esc(w.example_ko)}</div></div>`
+      : ok ? "" : `<div class="center" style="margin-bottom:10px">정답: <b>${esc(w.word)}</b> = ${esc(w.meaning)}</div>`}
+    <button class="btn" onclick="nextQuestion()">${last ? "결과 보기" : "다음 ▶"}</button>`;
+}
+function nextQuestion() {
+  G.idx++;
+  if (G.idx >= G.list.length) renderResult(); else renderQuestion();
+}
+
+function renderResult() {
+  const total = G.list.length, pct = G.score / total;
+  let msg = pct === 1 ? "완벽해요! 🏆" : pct >= 0.7 ? "아주 잘했어요! 👏" : pct >= 0.4 ? "좋아요, 조금만 더! 💪" : "다시 도전해 봐요! 🌱";
+  if (G.over) msg = "풍덩! ❤️를 모두 잃었어요 🥶";
+  if (G.points != null) msg += `<div class="sub" style="margin-top:4px">점수 ${G.points}점</div>`;
+
+  // PASS 판정: 점프점프 아이스는 도착(❤️ 남음), 나머지는 80% 이상
+  const passed = G.type === "ice" ? !G.over : pct >= PASS_RATE;
+  let passHtml = "";
+  if (G.official) {
+    if (passed) {
+      const dayDone = markPass(G.type, G.day);
+      passHtml = `<div class="pass-big">${PASS_IMG}</div>` +
+        (dayDone ? `<div class="day-done">🎉 DAY ${G.day} 완료! 오늘 하루 영어를 끝냈어요</div>` : "");
+      if (dayDone) playSound("fanfare");
+    } else {
+      passHtml = `<div class="sub" style="margin-top:6px">PASS 기준: ${G.type === "ice" ? "끝까지 도착" : PASS_RATE * 100 + "% 이상 정답"}</div>`;
+    }
+  }
+  updateDayNav();
+  $app().innerHTML = `
+    <div class="card center">
+      ${passHtml}
+      <div class="big-emoji">${pct === 1 ? "🏆" : pct >= 0.7 ? "🥳" : "🙂"}</div>
+      <div class="word-title">${G.score} / ${total}</div>
+      <div style="font-size:18px;font-weight:700;margin-top:6px">${msg}</div>
+    </div>
+    ${G.wrong.length ? `<div class="section-title">틀린 단어</div>` + G.wrong.map(w => wordRow(w)).join("") +
+      `<button class="btn orange" style="margin-top:6px" onclick="addWrongToMine()">⭐ 틀린 것 내단어장에 등록 (${G.wrong.length}개)</button>` : ""}
+    <div class="grid2" style="margin-top:12px">
+      <button class="btn gray" onclick="go('${G.source === "mine" ? "mine" : "games"}')">목록으로</button>
+      ${G.wrong.length ? `<button class="btn" onclick="startGame('${G.type}', '${G.source}', G.wrong)">틀린 것 다시</button>`
+                       : `<button class="btn" onclick="startGame('${G.type}', '${G.source}')">한 번 더</button>`}
+    </div>`;
+}
+
+// 틀린 단어를 내 단어장에 한꺼번에 등록 (이미 있거나 같은 단어는 건너뜀)
+function addWrongToMine() {
+  let added = 0, skipped = 0;
+  G.wrong.forEach(w => {
+    const dup = myWords.includes(w.id) ||
+      myWords.map(findWord).some(m => m && m.word.toLowerCase() === w.word.toLowerCase());
+    if (dup) skipped++; else { myWords.push(w.id); added++; }
+  });
+  save();
+  G.wrong.forEach(w => document.querySelectorAll(`[data-star="${w.id}"]`).forEach(b => b.classList.toggle("on", isMine(w.id))));
+  toast(added ? `내 단어장에 ${added}개 등록했어요 ⭐` + (skipped ? ` (이미 있는 ${skipped}개 제외)` : "") : "모두 이미 내 단어장에 있어요");
+}
+
+// ---------- 시작 ----------
+if (!COURSES[settings.course]) settings.course = "E";
+go("list");
