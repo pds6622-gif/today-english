@@ -529,7 +529,7 @@ const GAMES = [
   { type: "sentence", icon: "🧩", title: "예문 만들기", desc: "한글 문장을 보고 영어 단어를 순서대로 놓기" }
 ];
 const GAME_SIZE = 10;
-const PASS_RATE = 0.8;   // 철자·빈칸·예문: 80% 이상 맞히면 PASS (점프점프 아이스: 도착하면 PASS)
+// PASS 기준(모든 테스트 공통): ❤️ 3개(ICE_LIVES)를 다 잃지 않고 끝까지 풀면 PASS
 
 function renderGames() {
   const n = todaySet().all.length;
@@ -548,7 +548,7 @@ function renderGames() {
           ${isPassed(g.type, d) ? PASS_IMG : ""}
         </button>`).join("")}
     </div>
-    <div class="help" style="margin-top:4px">PASS 기준: 점프점프 아이스는 도착, 나머지는 ${PASS_RATE * 100}% 이상 정답</div>`;
+    <div class="help" style="margin-top:4px">PASS 기준: ❤️ ${ICE_LIVES}개를 다 잃지 않고 끝까지 풀기 (틀릴 때마다 ❤️ 1개 감소)</div>`;
 }
 
 // 철자 게임: 알파벳만 있는 단어
@@ -610,7 +610,8 @@ function startGame(type, source, customList) {
   if (!usable.length) { toast("이 테스트에 쓸 수 있는 단어가 없어요"); return; }
   const g = GAMES.find(x => x.type === type);
   G = { type, source, title: g.icon + " " + g.title, list: shuffle(usable).slice(0, GAME_SIZE), idx: 0, score: 0, wrong: [], answered: false,
-        official: source === "today" && !customList, day: currentDay() };   // 오늘 테스트 전체 문제로 푼 경우만 PASS 기록
+        official: source === "today" && !customList, day: currentDay(),     // 오늘 테스트 전체 문제로 푼 경우만 PASS 기록
+        lives: ICE_LIVES, over: false };
   if (type === "ice") {
     // 앞 절반은 영어→뜻(한글), 뒤 절반은 뜻→영어 로 정한 뒤 순서를 섞음 (10문제면 5+5)
     const half = Math.ceil(G.list.length / 2);
@@ -632,7 +633,12 @@ function gameHeader() {
       <b>${G.title}</b>
       <span class="sub">${G.idx + 1} / ${G.list.length} · 맞힘 ${G.score}</span>
     </div>
+    <div class="game-lives" id="gameLives">${livesHtml()}</div>
     <div class="progress-bar"><div style="width:${pct}%"></div></div>`;
+}
+
+function livesHtml() {
+  return Array.from({ length: ICE_LIVES }, (_, i) => `<span class="${i < G.lives ? "" : "lost"}">❤️</span>`).join("");
 }
 
 function choiceButtons(w, field) {
@@ -760,6 +766,14 @@ function sentReset() { if (!G.answered) { G.sent.picked = []; drawSentence(); } 
 function finishQuestion(ok) {
   const w = G.list[G.idx];
   if (ok) G.score++; else G.wrong.push(w);
+  // 틀리면 ❤️ 1개 감소, 모두 잃으면 실패
+  if (!ok) {
+    G.lives--;
+    const box = document.getElementById("gameLives");
+    if (box) { box.innerHTML = livesHtml(); box.classList.remove("hit"); void box.offsetWidth; box.classList.add("hit"); }
+  }
+  const dead = G.lives <= 0;
+  if (dead) { G.over = true; G.list = G.list.slice(0, G.idx + 1); }
   const readText = (G.type === "blank" || G.type === "sentence") ? w.example : w.word;
   if (G.type === "meaning" || G.type === "word") {
     playSound(ok ? "ok" : "bad");
@@ -770,12 +784,19 @@ function finishQuestion(ok) {
     autoSpeak(readText, ok ? 1300 : 1800);
   }
   const last = G.idx === G.list.length - 1;
-  document.getElementById("after").innerHTML = `
-    <div class="feedback ${ok ? "ok" : "bad"}">${ok ? "정답! 🎉" : "아쉬워요 😅"}</div>
-    ${G.type === "sentence"
-      ? `<div class="example center" style="margin-bottom:10px"><div class="en">${esc(w.example)}</div><div class="ko">${esc(w.example_ko)}</div></div>`
-      : ok ? "" : `<div class="center" style="margin-bottom:10px">정답: <b>${esc(w.word)}</b> = ${esc(w.meaning)}</div>`}
-    <button class="btn" onclick="nextQuestion()">${last ? "결과 보기" : "다음 ▶"}</button>`;
+  const answerHtml = G.type === "sentence"
+    ? `<div class="example center" style="margin-bottom:10px"><div class="en">${esc(w.example)}</div><div class="ko">${esc(w.example_ko)}</div></div>`
+    : ok ? "" : `<div class="center" style="margin-bottom:10px">정답: <b>${esc(w.word)}</b> = ${esc(w.meaning)}</div>`;
+  document.getElementById("after").innerHTML = dead
+    ? `<div class="feedback bad">💔 ❤️를 모두 잃었어요</div>
+       ${answerHtml}
+       <div class="grid2">
+         <button class="btn gray" onclick="renderResult()">결과 보기</button>
+         <button class="btn" onclick="startGame('${G.type}', '${G.source}')">다시 도전</button>
+       </div>`
+    : `<div class="feedback ${ok ? "ok" : "bad"}">${ok ? "정답! 🎉" : `아쉬워요 😅 (❤️ ${G.lives}개 남음)`}</div>
+       ${answerHtml}
+       <button class="btn" onclick="nextQuestion()">${last ? "결과 보기" : "다음 ▶"}</button>`;
 }
 function nextQuestion() {
   G.idx++;
@@ -785,11 +806,11 @@ function nextQuestion() {
 function renderResult() {
   const total = G.list.length, pct = G.score / total;
   let msg = pct === 1 ? "완벽해요! 🏆" : pct >= 0.7 ? "아주 잘했어요! 👏" : pct >= 0.4 ? "좋아요, 조금만 더! 💪" : "다시 도전해 봐요! 🌱";
-  if (G.over) msg = "풍덩! ❤️를 모두 잃었어요 🥶";
+  if (G.over) msg = G.type === "ice" ? "풍덩! ❤️를 모두 잃었어요 🥶" : "❤️를 모두 잃었어요 💔";
   if (G.points != null) msg += `<div class="sub" style="margin-top:4px">점수 ${G.points}점</div>`;
 
-  // PASS 판정: 점프점프 아이스는 도착(❤️ 남음), 나머지는 80% 이상
-  const passed = G.type === "ice" ? !G.over : pct >= PASS_RATE;
+  // PASS 판정: ❤️를 다 잃지 않고 끝까지 풀었으면 PASS (모든 테스트 공통)
+  const passed = !G.over;
   let passHtml = "";
   if (G.official) {
     if (passed) {
@@ -798,7 +819,7 @@ function renderResult() {
         (dayDone ? `<div class="day-done">🎉 DAY ${G.day} 완료! 오늘 하루 영어를 끝냈어요</div>` : "");
       if (dayDone) playSound("fanfare");
     } else {
-      passHtml = `<div class="sub" style="margin-top:6px">PASS 기준: ${G.type === "ice" ? "끝까지 도착" : PASS_RATE * 100 + "% 이상 정답"}</div>`;
+      passHtml = `<div class="sub" style="margin-top:6px">PASS 기준: ❤️ ${ICE_LIVES}개를 다 잃지 않고 끝까지 풀기</div>`;
     }
   }
   updateDayNav();
