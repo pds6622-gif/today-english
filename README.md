@@ -21,16 +21,17 @@
 | sw.js | 오프라인 실행 (인터넷 주소로 열었을 때만 동작) |
 | sounds/ | 게임 효과음 (correct 정답, wrong 오답, goal 점프점프 도착) — 같은 이름으로 바꾸면 소리 교체 |
 | words.js | 단어 데이터 (자동 생성, 직접 수정 X) |
-| tools/convert.py | 영단어정리.xlsx → words.js 변환 |
-| 영단어정리.xlsx | 원본 단어 (초등800, 중등1800 시트) |
+| tools/convert.py | 산출물/영단어정리.xlsx → words.js 변환 |
+| 산출물/영단어정리.xlsx | 원본 단어 (초등800, 중등1800, 고등2000 시트) |
 
 ## 단어 데이터 수정하는 법
-1. `영단어정리.xlsx` 수정 (시트 항목: id, word, meaning, pos, phonetic, example, example_ko)
+1. `산출물/영단어정리.xlsx` 수정 (시트 항목: id, word, meaning, pos, phonetic, example, example_ko)
 2. 폴더에서 `python tools/convert.py` 실행 (처음 한 번 `pip install openpyxl`)
+   - 단어를 바꾼 뒤 GitHub에 올릴 때는 sw.js의 CACHE 숫자(v2 → v3)도 올려 주세요
 3. 브라우저 새로고침
 
 ## 데이터 구조
-- id: 초등 `E0001`~`E0800`, 중등 `M0001`~`M1800` (E=Elementary, M=Middle)
+- id: 초등 `E0001`~`E0800`, 중등 `M0001`~`M1800`, 고등 `H0001`~`H2000` (E=Elementary, M=Middle, H=High)
 - seq: 학습 순서(숫자). 기본값 = id 숫자. 랜덤 섞기 시 브라우저에 새 순서 저장
 
 ## 학습 규칙
@@ -39,7 +40,7 @@
 - 예) 신출 10, 복습 2일, DAY 3 → 신출 10 + 복습 20 = 30개
 
 ## 설정
-- 학습 선택: 초등(800) / 중등(1800). 과정별로 DAY·순서를 따로 기억
+- 학습 선택: 초등(800) / 중등(1800) / 고등(2000). 과정별로 DAY·순서를 따로 기억
 - 랜덤 섞기: 선택 과정의 seq를 랜덤 재부여, DAY 1로 초기화 (원래 순서 버튼으로 복원)
 - 하루 신출단어: 기본 10, 1 이상 필수
 - 복습 일수: 기본 2, 0 허용
@@ -63,7 +64,8 @@
 
 ## 게임 제외 단어
 - 철자 맞추기: 기호·띄어쓰기 포함 단어 (a(an), twenty-first, upside down 등 8개)
-- 예문 빈칸: 예문에 불규칙 변화형만 나오는 중등 단어 22개 (bite→bit 등)
+- 예문 빈칸: 예문에 불규칙 변화형만 나오는 단어 (중등 22개, 고등 16개)
+- 철자 맞추기: 고등의 숙어(rather than, depend on 등 92개)는 제외
 
 ## 저장 위치
 설정, 순서, DAY, 내 단어장, PASS 기록은 브라우저(localStorage)에 저장 → 기기·브라우저별로 따로 저장됨

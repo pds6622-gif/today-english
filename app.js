@@ -1,8 +1,8 @@
 // ===== Today English (하루 영어) =====
-// 단어 데이터: words.js (WORD_DATA.E = 초등, WORD_DATA.M = 중등)
+// 단어 데이터: words.js (WORD_DATA.E = 초등, WORD_DATA.M = 중등, WORD_DATA.H = 고등)
 // 사용자 데이터: localStorage (설정, 과정별 seq 순서, 과정별 DAY, 내 단어장)
 
-const COURSES = { E: "초등(800)", M: "중등(1800)" };
+const COURSES = { E: "초등(800)", M: "중등(1800)", H: "고등(2000)" };
 let currentTab = "list";
 let G = null;          // 진행 중인 게임
 
@@ -19,10 +19,10 @@ const LS = {
 
 const DEFAULT_SETTINGS = { course: "E", daily: 10, reviewDays: 2, voiceURI: "", rate: 0.9, autoRead: true };
 let settings = Object.assign({}, DEFAULT_SETTINGS, LS.get("te_settings", {}));
-let days = Object.assign({ E: 1, M: 1 }, LS.get("te_days", {}));   // 과정별 현재 DAY
-let seqMap = LS.get("te_seq", { E: null, M: null });                // 랜덤 섞은 seq {id: seq}
+let days = Object.assign({ E: 1, M: 1, H: 1 }, LS.get("te_days", {}));   // 과정별 현재 DAY
+let seqMap = Object.assign({ E: null, M: null, H: null }, LS.get("te_seq", {}));                // 랜덤 섞은 seq {id: seq}
 let myWords = LS.get("te_mywords", []);                             // 내 단어장 id 목록
-let passMap = Object.assign({ E: {}, M: {} }, LS.get("te_pass", {})); // 과정별 DAY별 테스트 PASS {E: {"3": {ice:true,...}}}
+let passMap = Object.assign({ E: {}, M: {}, H: {} }, LS.get("te_pass", {})); // 과정별 DAY별 테스트 PASS {E: {"3": {ice:true,...}}}
 
 function save() {
   LS.set("te_settings", settings);
@@ -48,7 +48,7 @@ function markPass(type, d) {
 }
 function resetPass() {
   if (!confirm("모든 과정의 테스트 PASS와 DAY 완료 기록을 지울까요?")) return;
-  passMap = { E: {}, M: {} };
+  passMap = { E: {}, M: {}, H: {} };
   save();
   toast("완료내역을 초기화했어요");
   refresh();

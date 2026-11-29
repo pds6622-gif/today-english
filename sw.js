@@ -1,6 +1,6 @@
 // 하루영어 서비스 워커: 앱 파일을 기기에 저장해서 인터넷 없이도 실행
 // 파일을 고쳐서 다시 올리면, 다음에 앱을 열 때 새 파일을 받아두고 그 다음 실행부터 반영돼요.
-const CACHE = "haru-english-v1";
+const CACHE = "haru-english-v2";   // 단어 데이터가 바뀌면 숫자를 올려요
 const FILES = [
   "./", "index.html", "style.css", "ice.css", "app.js", "ice.js", "words.js",
   "manifest.json", "pass.svg", "icon.ico", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
