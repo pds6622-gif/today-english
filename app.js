@@ -289,9 +289,87 @@ function refresh(keepScroll) {
   if (currentTab === "list") renderList();
   else if (currentTab === "study") renderStudy();
   else if (currentTab === "games") renderGames();
+  else if (currentTab === "calendar") renderCalendar();
   else if (currentTab === "mine") renderMine();
   else if (currentTab === "settings") renderSettings();
   if (keepScroll) window.scrollTo(0, y);
+}
+
+// ---------- 캘린더 (v1.5) ----------
+// 하루 테스트 4개를 모두 PASS한 날(doneAt)에 ❤️ 표시. 모든 과정 기록을 함께 봄
+let calMonth = null;   // 보고 있는 달의 1일 (Date)
+function dateKey(t) {
+  return t.getFullYear() + "." + String(t.getMonth() + 1).padStart(2, "0") + "." + String(t.getDate()).padStart(2, "0");
+}
+// { "2026.11.30": ["초등 DAY 3", "중등 DAY 1"], ... }
+function passDates() {
+  const map = {};
+  for (const c of Object.keys(passMap)) {
+    for (const [d, p] of Object.entries(passMap[c] || {})) {
+      if (!p.doneAt) continue;
+      (map[p.doneAt] = map[p.doneAt] || []).push(COURSES[c] + " DAY " + d);
+    }
+  }
+  return map;
+}
+// 현재 연속(오늘 또는 어제까지 이어진 날 수)과 최장 연속
+function streakInfo(map) {
+  const has = t => !!map[dateKey(t)];
+  const t = new Date(); t.setHours(12, 0, 0, 0);
+  if (!has(t)) t.setDate(t.getDate() - 1);      // 오늘 아직 안 했으면 어제부터 셈
+  let cur = 0;
+  while (has(t)) { cur++; t.setDate(t.getDate() - 1); }
+  const days = Object.keys(map).map(k => { const [y, m, d] = k.split(".").map(Number); return Date.UTC(y, m - 1, d) / 86400000; }).sort((a, b) => a - b);
+  let best = 0, run = 0;
+  days.forEach((v, i) => { run = i > 0 && v === days[i - 1] + 1 ? run + 1 : 1; best = Math.max(best, run); });
+  return { cur, best, total: days.length };
+}
+function moveMonth(n) {
+  calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + n, 1);
+  renderCalendar();
+}
+function showPassDay(key) {
+  const list = passDates()[key];
+  toast(list ? key + " · " + list.join(", ") : key + " · 완료 기록 없음");
+}
+function renderCalendar() {
+  const now = new Date();
+  if (!calMonth) calMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const y = calMonth.getFullYear(), m = calMonth.getMonth();
+  const map = passDates();
+  const st = streakInfo(map);
+  const first = new Date(y, m, 1).getDay();          // 1일의 요일 (0=일)
+  const last = new Date(y, m + 1, 0).getDate();
+  const todayKey = dateKey(now);
+  let monthCount = 0, cells = "";
+  for (let i = 0; i < first; i++) cells += `<div class="cal-cell empty"></div>`;
+  for (let d = 1; d <= last; d++) {
+    const t = new Date(y, m, d);
+    const key = dateKey(t);
+    const done = !!map[key];
+    if (done) monthCount++;
+    const cls = ["cal-cell", done ? "done" : "", key === todayKey ? "today" : "", t.getDay() === 0 ? "sun" : t.getDay() === 6 ? "sat" : ""].join(" ");
+    cells += `<div class="${cls}" onclick="showPassDay('${key}')"><div class="cal-d">${d}</div><div class="cal-h">${done ? "❤️" : ""}</div></div>`;
+  }
+  $app().innerHTML = `
+    <div class="card">
+      <div class="cal-stats">
+        <div><b>${st.cur}</b><span>현재 연속</span></div>
+        <div><b>${st.best}</b><span>최장 연속</span></div>
+        <div><b>${st.total}</b><span>전체 완료</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="cal-head">
+        <button class="nav-btn" onclick="moveMonth(-1)">◀</button>
+        <div class="cal-title">${y}년 ${m + 1}월 <span class="sub">· ❤️ ${monthCount}일</span></div>
+        <button class="nav-btn" onclick="moveMonth(1)">▶</button>
+      </div>
+      <div class="cal-grid cal-week">${["일", "월", "화", "수", "목", "금", "토"].map(w => `<div>${w}</div>`).join("")}</div>
+      <div class="cal-grid">${cells}</div>
+      ${(y !== now.getFullYear() || m !== now.getMonth()) ? `<button class="btn gray" style="margin-top:12px" onclick="calMonth=null;renderCalendar()">이번 달로</button>` : ""}
+    </div>
+    <div class="help">하루 테스트 4개를 모두 PASS한 날에 ❤️가 표시돼요. 날짜를 누르면 완료한 DAY를 볼 수 있어요.</div>`;
 }
 
 // ---------- 단어 한 줄 ----------

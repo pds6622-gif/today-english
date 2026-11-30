@@ -142,7 +142,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--m
   border-top: 1px solid #e3e9f4; z-index: 20;
 }
 .bottomnav button { flex: 1; background: none; padding: 8px 0 10px; font-size: 22px; color: var(--sub); }
-.bottomnav button span { display: block; font-size: 12px; font-weight: 700; margin-top: 2px; }
+.bottomnav button span { display: block; font-size: 11px; font-weight: 700; margin-top: 2px; letter-spacing: -0.3px; white-space: nowrap; }
 .bottomnav button.on { color: var(--main); }
 
 .toast {
@@ -214,3 +214,23 @@ input[type=range] { padding: 0; border: none; }
 .sent-chip { background: #fff; border: 2px solid #dfe6f3; border-radius: 12px; padding: 10px 14px; font-size: 18px; font-weight: 700; color: var(--text); }
 .sent-chip.placed { background: #eef3ff; border-color: var(--main); color: var(--main); }
 .sent-tokens .sent-chip:disabled { opacity: .25; }
+
+/* 캘린더 (v1.5) */
+.cal-stats { display: flex; text-align: center; }
+.cal-stats > div { flex: 1; }
+.cal-stats b { display: block; font-size: 26px; font-weight: 900; color: #e63946; }
+.cal-stats span { font-size: 12px; color: var(--sub); font-weight: 700; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.cal-title { font-size: 18px; font-weight: 900; color: var(--main); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-week div { text-align: center; font-size: 12px; font-weight: 800; color: var(--sub); padding: 4px 0; }
+.cal-week div:first-child { color: #e63946; }
+.cal-week div:last-child { color: var(--main); }
+.cal-cell { aspect-ratio: 1 / 1.1; border-radius: 10px; background: #f4f7ff; display: flex; flex-direction: column; align-items: center; padding-top: 4px; cursor: pointer; }
+.cal-cell.empty { background: none; cursor: default; }
+.cal-cell.sun .cal-d { color: #e63946; }
+.cal-cell.sat .cal-d { color: var(--main); }
+.cal-cell.done { background: #ffe9ec; }
+.cal-cell.today { outline: 2px solid var(--main); }
+.cal-d { font-size: 13px; font-weight: 800; }
+.cal-h { font-size: 18px; line-height: 1.2; }
