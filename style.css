@@ -178,6 +178,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--m
 @keyframes livesHit { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-8px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
 .test-status.done { background: #ffe9ec; color: #e63946; }
 .day-sub { font-size: 12px; color: var(--sub); }
+.day-pass { font-size: 13px; font-weight: 900; color: #e63946; margin-top: 2px; }
+.day-pass.hidden { display: none; }
 
 /* 신출/복습 표시 */
 .tag { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 8px; margin-left: 6px; vertical-align: middle; }

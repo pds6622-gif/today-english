@@ -43,8 +43,20 @@ function markPass(type, d) {
   if (!passMap[c][d]) passMap[c][d] = {};
   const before = isDayDone(d);
   passMap[c][d][type] = true;
+  const done = !before && isDayDone(d);  // 이번에 하루가 완료됐는지
+  if (done) passMap[c][d].doneAt = todayStr();   // 완료한 날짜 기록
   save();
-  return !before && isDayDone(d);      // 이번에 하루가 완료됐는지
+  return done;
+}
+// 오늘 날짜 "2026.11.30"
+function todayStr() {
+  const t = new Date();
+  return t.getFullYear() + "." + String(t.getMonth() + 1).padStart(2, "0") + "." + String(t.getDate()).padStart(2, "0");
+}
+// "2026.11.30 Passed!" (날짜 기록이 없는 예전 완료는 "Passed!")
+function passedText(d) {
+  const at = passOf(d).doneAt;
+  return (at ? at + " " : "") + "Passed!";
 }
 function resetPass() {
   if (!confirm("모든 과정의 테스트 PASS와 DAY 완료 기록을 지울까요?")) return;
@@ -134,6 +146,8 @@ function updateDayNav() {
   const d = currentDay();
   const set = todaySet();
   document.getElementById("dayTitle").innerHTML = "DAY " + d + (isDayDone(d) ? PASS_IMG : "");
+  const dp = document.getElementById("dayPass");
+  if (dp) { dp.textContent = isDayDone(d) ? passedText(d) : ""; dp.classList.toggle("hidden", !isDayDone(d)); }
   document.getElementById("daySub").textContent =
     `신출 ${set.fresh.length} · 복습 ${set.review.length} · 총 ${set.all.length}개  (${d}/${maxDay()})`;
   const btns = document.querySelectorAll(".daynav .nav-btn");
@@ -538,7 +552,7 @@ function renderGames() {
   $app().innerHTML = `
     <div class="sub" style="margin-bottom:6px">오늘 단어 ${n}개 중 최대 ${GAME_SIZE}문제가 나와요.</div>
     <div class="test-status ${cnt === GAMES.length ? "done" : ""}">
-      ${cnt === GAMES.length ? "🎉 DAY " + d + " 완료! 오늘 하루 영어를 끝냈어요" : `PASS ${cnt} / ${GAMES.length} · 모두 PASS하면 DAY ${d} 완료`}
+      ${cnt === GAMES.length ? "🎉 DAY " + d + " 완료! · " + passedText(d) : `PASS ${cnt} / ${GAMES.length} · 모두 PASS하면 DAY ${d} 완료`}
     </div>
     <div class="game-menu">
       ${GAMES.map(g => `
@@ -829,7 +843,7 @@ function renderResult() {
     if (passed) {
       const dayDone = markPass(G.type, G.day);
       passHtml = `<div class="pass-big">${PASS_IMG}</div>` +
-        (dayDone ? `<div class="day-done">🎉 DAY ${G.day} 완료! 오늘 하루 영어를 끝냈어요</div>` : "");
+        (dayDone ? `<div class="day-done">🎉 DAY ${G.day} 완료!<br>${passedText(G.day)}</div>` : "");
       if (dayDone) playSound("fanfare");
     } else {
       passHtml = `<div class="sub" style="margin-top:6px">PASS 기준: ❤️ ${ICE_LIVES}개를 다 잃지 않고 끝까지 풀기</div>`;
