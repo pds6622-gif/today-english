@@ -593,15 +593,28 @@ function usableFor(type, w) {
 }
 
 // 보기: 같은 과정에서 같은 품사를 우선으로 3개
-function pickChoices(answer, field) {
-  const pool = shuffle(WORD_DATA[answer.id[0]].filter(w => w.id !== answer.id && w[field] !== answer[field]));
-  const same = pool.filter(w => w.pos === answer.pos);
+// 오답 보기 3개 고르기
+// preferList가 있으면(예문 빈칸 채우기) 그 단어들(오늘 단어)에서 먼저 고르고, 모자라면 과정 전체에서 채움
+// 각 묶음 안에서는 정답과 같은 품사를 먼저 고름
+function pickChoices(answer, field, preferList) {
+  const key = w => String(w[field]).toLowerCase();
+  const ok = w => w && w.id !== answer.id && key(w) !== key(answer);
+  const ordered = [];
+  for (const list of [preferList || [], WORD_DATA[answer.id[0]]]) {
+    const pool = shuffle(list.filter(ok));
+    ordered.push(...pool.filter(w => w.pos === answer.pos), ...pool.filter(w => w.pos !== answer.pos));
+  }
   const picked = [];
-  for (const w of same.concat(pool)) {
+  for (const w of ordered) {
     if (picked.length >= 3) break;
-    if (!picked.some(p => p[field] === w[field])) picked.push(w);
+    if (!picked.some(p => key(p) === key(w))) picked.push(w);
   }
   return shuffle([answer].concat(picked));
+}
+
+// 예문 빈칸 채우기 보기용 단어: 오늘 테스트면 오늘 단어(신출+복습), 내단어장이면 내 단어장
+function choicePoolFor(source) {
+  return source === "mine" ? myWords.map(findWord).filter(Boolean) : todaySet().all.map(x => x.w);
 }
 
 function startGame(type, source, customList) {
@@ -641,8 +654,8 @@ function livesHtml() {
   return Array.from({ length: ICE_LIVES }, (_, i) => `<span class="${i < G.lives ? "" : "lost"}">❤️</span>`).join("");
 }
 
-function choiceButtons(w, field) {
-  return `<div class="choices">${pickChoices(w, field).map(c =>
+function choiceButtons(w, field, preferList) {
+  return `<div class="choices">${pickChoices(w, field, preferList).map(c =>
     `<button class="choice" data-id="${c.id}" onclick="answer('${c.id}')">${esc(c[field])}</button>`).join("")}</div>`;
 }
 
@@ -683,7 +696,7 @@ function renderQuestion() {
       <div class="card">
         <div class="blank-sentence">${esc(G.blank.before)}<span class="blank" id="blankSpot">&nbsp;?&nbsp;</span>${esc(G.blank.after)}</div>
         <div class="center sub" style="margin-top:8px">${esc(w.example_ko)}</div>
-      </div>` + choiceButtons(w, "word");
+      </div>` + choiceButtons(w, "word", choicePoolFor(G.source));   // 오답 보기는 오늘 단어에서 먼저
   } else if (G.type === "sentence") {
     const tokens = sentenceTokens(w);
     G.sent = { answer: tokens, tokens: shuffle(tokens), picked: [] };
