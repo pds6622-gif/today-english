@@ -280,3 +280,8 @@ input[type=range] { padding: 0; border: none; }
 .speak-pct { font-size: 26px; font-weight: 900; }
 .speak-result .good, .speak-pct.good { color: var(--ok); }
 .speak-result .low, .speak-pct.low { color: #e67e22; }
+.check-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.check-label input { width: 20px; height: 20px; accent-color: var(--main); }
+.mic-btn.need { animation: micNeed 1.4s ease-in-out infinite; }
+@keyframes micNeed { 50% { box-shadow: 0 0 0 6px rgba(79,140,255,.2); } }
+.mic-btn.on.need { animation: micPulse 1.2s ease-in-out infinite; }

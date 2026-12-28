@@ -18,7 +18,8 @@ const LS = {
 };
 
 const DEFAULT_SETTINGS = { course: "E", daily: 10, reviewDays: 2, voiceURI: "", rate: 0.9, autoRead: true,
-  iceChoices: 6, hints: 3, failLimit: 3 };   // v1.6: 점프점프 보기 수, 빈칸 힌트 횟수, 테스트 실패 허용 횟수
+  iceChoices: 6, hints: 3, failLimit: 3,
+  listenComplete: true };   // 오늘학습: 예문 스피커로 끝까지 들어도 학습완료 (false면 마이크 따라 말하기로만 완료)   // v1.6: 점프점프 보기 수, 빈칸 힌트 횟수, 테스트 실패 허용 횟수
 let settings = Object.assign({}, DEFAULT_SETTINGS, LS.get("te_settings", {}));
 let days = Object.assign({ E: 1, M: 1, H: 1 }, LS.get("te_days", {}));   // 과정별 현재 DAY
 let seqMap = Object.assign({ E: null, M: null, H: null }, LS.get("te_seq", {}));                // 랜덤 섞은 seq {id: seq}
@@ -603,12 +604,12 @@ function listenExample(id) {
   speak(w.example, () => {
     const b = document.getElementById("exBtn");
     if (b) b.classList.remove("playing");
-    markHeard(id, d);
+    if (settings.listenComplete) markHeard(id, d);   // 설정에서 체크한 경우만 듣기로 학습완료
   });
 }
 // ---------- 따라 말하기 (음성 인식) ----------
-// 예문을 말하면 인식된 문장과 예문의 유사도(%)를 보여주고, 80% 이상이면 그 단어 학습 완료
-const SPEAK_PASS = 80;
+// 예문을 말하면 인식된 문장과 예문의 유사도(%)를 보여주고, 70% 이상이면 그 단어 학습 완료
+const SPEAK_PASS = 70;
 let recog = null;          // 진행 중인 음성 인식
 function speechRecognitionClass() { return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
 function normSentence(t) { return String(t || "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim(); }
@@ -694,7 +695,7 @@ function showSpeakResult(w, best, d) {
   const prevBest = p.spoken[w.id];
   if (best.key && (prevBest == null || best.pct > prevBest)) p.spoken[w.id] = best.pct;   // 핵심 단어를 말한 기록만 최고 기록으로
   save();
-  const ok = best.pct >= SPEAK_PASS && best.key;   // 80% 이상 + 핵심 단어를 말해야 완료
+  const ok = best.pct >= SPEAK_PASS && best.key;   // 70% 이상 + 핵심 단어를 말해야 완료
   const box = document.getElementById("speakResult");
   if (box && currentTab === "study" && todaySet().all[studyIdx] && todaySet().all[studyIdx].w.id === w.id) {
     box.innerHTML = `
@@ -715,9 +716,11 @@ function updateStudyMarks() {
   if (!cur) return;
   const heard = progOf().heard.includes(cur.w.id);
   const m = document.getElementById("heardMark");
-  if (m) { m.textContent = heard ? "✓ 학습 완료" : "🔊 끝까지 듣기 또는 🎤 말하기"; m.classList.toggle("on", heard); }
+  if (m) { m.textContent = heard ? "✓ 학습 완료" : settings.listenComplete ? "🔊 끝까지 듣기 또는 🎤 말하기" : "🎤 따라 말하기로 완료"; m.classList.toggle("on", heard); }
   const btn = document.getElementById("exBtn");
-  if (btn) btn.classList.toggle("need", !heard);
+  if (btn) btn.classList.toggle("need", !heard && settings.listenComplete);
+  const mic = document.getElementById("micBtn");
+  if (mic) mic.classList.toggle("need", !heard && !settings.listenComplete);
   const c = document.getElementById("heardCnt");
   if (c) c.textContent = `학습 완료 ${heardCount()}/${list.length}`;
   const box = document.getElementById("studyDoneBox");
@@ -828,6 +831,14 @@ function renderSettings() {
     </div>
 
     <div class="card">
+      <div class="set-item">
+        <label class="check-label">
+          <input type="checkbox" ${settings.listenComplete ? "checked" : ""}
+            onchange="settings.listenComplete=this.checked; save(); toast(this.checked ? '예문을 끝까지 들어도 학습완료돼요 🔊' : '마이크 따라 말하기로만 학습완료돼요 🎤')">
+          오늘학습 문장 스피커 학습완료
+        </label>
+        <div class="help">체크: 예문 🔊를 끝까지 듣거나 🎤 따라 말하기(${SPEAK_PASS}% 이상)로 학습완료<br>해제: 🎤 따라 말하기로만 학습완료</div>
+      </div>
       <div class="set-item">
         <label>점프점프 아이스 보기 수</label>
         <select onchange="settings.iceChoices=Number(this.value); save(); toast('저장했어요 ✅')">
@@ -944,7 +955,7 @@ function renderGames() {
         <div style="font-weight:800;font-size:17px">테스트는 오늘 공부를 마친 뒤에 열려요</div>
         <div class="lock-steps">
           <div class="${listDone(d) ? "ok" : ""}">${listDone(d) ? "✓" : "①"} 오늘단어장 끝까지 보고 [완료]</div>
-          <div class="${studyDone(d) ? "ok" : ""}">${studyDone(d) ? "✓" : "②"} 오늘학습 예문 듣기·말하기 (${heardCount(d)}/${n})</div>
+          <div class="${studyDone(d) ? "ok" : ""}">${studyDone(d) ? "✓" : "②"} 오늘학습 예문 ${settings.listenComplete ? "듣기·말하기" : "따라 말하기"} (${heardCount(d)}/${n})</div>
         </div>
         ${p.relearn ? `<div class="fail-box locked" style="margin-bottom:12px">테스트를 ${settings.failLimit}번 실패해서 오늘학습부터 다시 해요</div>` : ""}
         <button class="btn" onclick="go('${listDone(d) ? "study" : "list"}')">${listDone(d) ? "② 오늘학습으로" : "① 오늘단어장으로"}</button>
