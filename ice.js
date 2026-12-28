@@ -157,7 +157,8 @@ function renderIceQuestion() {
   ICE.busy = false;
   const w = G.list[G.idx];
   const field = (G.modes && G.modes[G.idx]) || "meaning";   // 문제마다 meaning(영어→뜻) / word(뜻→영어)
-  const choices = pickChoices(w, field);
+  const n = settings.iceChoices === 4 ? 4 : 6;              // 보기 수 (설정: 4개 / 6개)
+  const choices = pickChoices(w, field, null, n);
 
   document.getElementById("icePrompt").innerHTML = field === "meaning"
     ? `<div class="q-main">${esc(w.word)} <button class="ice-speak" onclick="speakId('${w.id}')">🔊</button></div>
@@ -166,7 +167,9 @@ function renderIceQuestion() {
        <div class="q-sub">${esc(w.pos)} · 영어 단어를 골라 건너가요</div>`;
   document.getElementById("iceMsg").innerHTML = "";
 
-  document.getElementById("iceTiles").innerHTML = choices.map((c, i) => `
+  const tilesEl = document.getElementById("iceTiles");
+  tilesEl.classList.toggle("six", choices.length > 4);       // 6개면 3개씩 2줄
+  tilesEl.innerHTML = choices.map((c, i) => `
     <button class="tile pos${i} enter" style="animation-delay:${i * 0.08}s" data-id="${c.id}" onclick="iceStep(this)">
       <span class="tile-top"><span class="tile-text ${field === "meaning" ? "ko" : ""}">${esc(c[field])}</span></span>
     </button>`).join("");
@@ -391,15 +394,22 @@ function gameOver() {
   if (!ICE) return;
   ICE.busy = true;
   G.over = true;
+  G.finished = true;
   G.list = G.list.slice(0, G.idx + 1);
+  let locked = false;
+  if (G.official) { locked = recordFail(G.type, G.day); G.locked = locked; }   // 오늘 테스트 실패 기록 (DAY 합산)
   document.getElementById("iceMsg").innerHTML = `
     <div class="ice-over">
       <div class="big-emoji">🥶</div>
       <div class="over-title">풍덩! ❤️를 모두 잃었어요</div>
       <div class="sub" style="color:#dbe8ff">${G.idx + 1}번째 얼음까지 왔어요 · 점수 ${G.points}점</div>
-      <div class="grid2" style="margin-top:14px">
-        <button class="btn gray" onclick="closeIce(false); renderResult()">결과 보기</button>
-        <button class="btn" onclick="startGame('${G.type}', '${G.source}')">다시 도전</button>
+      ${G.official ? failInfoHtml(locked, G.day) : ""}
+      <div style="margin-top:14px">
+        ${locked ? `<button class="btn" onclick="relearn()">② 오늘학습 다시 하기</button>`
+        : `<div class="grid2">
+            <button class="btn gray" onclick="closeIce(false); renderResult()">결과 보기</button>
+            <button class="btn" onclick="startGame('${G.type}', '${G.source}')">다시 도전</button>
+          </div>`}
       </div>
     </div>`;
 }

@@ -101,6 +101,17 @@ body.ice-open { overflow: hidden; }
 .tile.pos1 { right: 5%; top: 8%; animation-delay: .6s; }
 .tile.pos2 { left: 5%; top: 33%; animation-delay: 1.2s; }
 .tile.pos3 { right: 5%; top: 33%; animation-delay: 1.8s; }
+/* 보기 6개 (v1.6): 3개씩 2줄 */
+#iceTiles.six .tile { width: 29%; }
+#iceTiles.six .tile.pos0 { left: 3.5%; right: auto; top: 8%; }
+#iceTiles.six .tile.pos1 { left: 35.5%; right: auto; top: 8%; }
+#iceTiles.six .tile.pos2 { left: 67.5%; right: auto; top: 8%; }
+#iceTiles.six .tile.pos3 { left: 3.5%; right: auto; top: 33%; }
+#iceTiles.six .tile.pos4 { left: 35.5%; right: auto; top: 33%; animation-delay: 2.4s; }
+#iceTiles.six .tile.pos5 { left: 67.5%; right: auto; top: 33%; animation-delay: 3s; }
+#iceTiles.six .tile-top { padding: 4px 5px; }
+#iceTiles.six .tile-text { font-size: 15px; }
+#iceTiles.six .tile-text.ko { font-size: 13px; }
 .tile-top {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 6px 8px;
   background: linear-gradient(160deg, #f2fcff 0%, #b9ebff 50%, #82d2f5 100%);
