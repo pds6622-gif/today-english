@@ -2,6 +2,7 @@
 // 단어 데이터: words.js (WORD_DATA.E = 초등, WORD_DATA.M = 중등, WORD_DATA.H = 고등)
 // 사용자 데이터: localStorage (설정, 과정별 seq 순서, 과정별 DAY, 내 단어장)
 
+const APP_VERSION = "1.6";
 const COURSES = { E: "초등(800)", M: "중등(1800)", H: "고등(2000)" };
 let currentTab = "list";
 let G = null;          // 진행 중인 게임
@@ -523,6 +524,7 @@ function checkListEnd() {
   }
 }
 window.addEventListener("scroll", checkListEnd, { passive: true });
+window.addEventListener("resize", () => setTimeout(checkListEnd, 100));   // 화면을 돌려 스크롤이 없어진 경우에도 확인
 function finishList() {
   progOf().list = true;
   save();
@@ -868,6 +870,7 @@ function renderSettings() {
         <div class="help">학습 진행(단어장·오늘학습), 테스트 PASS·실패, DAY 완료 표시를 모두 지워요. (단어 순서·DAY·내 단어장은 그대로)</div>
       </div>
     </div>
+    <div class="center sub" style="padding:4px 0 10px">하루영어 ver ${APP_VERSION}</div>
   `;
   renderVoiceOptions();
 }

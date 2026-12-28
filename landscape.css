@@ -1,0 +1,54 @@
+/* 태블릿 가로 모드: 기기를 돌리면 자동 적용 */
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 500px) {
+  body { max-width: none; padding-bottom: 0; display: grid; grid-template-columns: 96px 1fr 1fr; grid-template-rows: auto auto 1fr; }
+  .topbar { grid-column: 1 / -1; grid-row: 1; height: 56px; padding: 0 20px; z-index: 21; }
+  .daynav { grid-column: 2; grid-row: 2; position: static; background: none; border: none; padding: 12px 8px 0 20px; }
+  .stepbar { grid-column: 3; grid-row: 2; max-width: none; width: 100%; margin: 0; padding: 12px 20px 0 8px; }
+  main { grid-column: 2 / -1; grid-row: 3; width: 100%; max-width: 1180px; margin: 0 auto; padding: 14px 20px 20px; }
+  .bottomnav { top: 56px; bottom: 0; left: 0; transform: none; width: 96px; flex-direction: column; justify-content: space-evenly; border-top: none; border-right: 1px solid #e3e9f4; }
+  .bottomnav button { flex: 0 1 88px; }
+  .toast { bottom: 30px; }
+  .modal { align-items: center; }
+  .modal-box { border-radius: 22px; }
+
+  /* 단어장: 2열 */
+  #app:has(#listEnd) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; align-content: start; }
+  #app:has(#listEnd) > :not(.word-item) { grid-column: 1 / -1; }
+
+  /* 학습 카드: 왼쪽 단어, 오른쪽 예문 */
+  .study-card { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; min-height: 0; grid-template-rows: auto 1fr repeat(4, auto) 1fr; }
+  .study-card > * { grid-column: 1; }
+  .study-card > .card-top { grid-column: 1 / -1; }
+  .study-card > .word-title { align-self: end; font-size: 46px; }
+  .study-card > .example { grid-column: 2; grid-row: 2 / -1; display: flex; flex-direction: column; justify-content: center; padding: 20px; min-height: 300px; }
+  .study-card .example .en { font-size: 22px; }
+  .study-card .example .ko { font-size: 16px; }
+
+  /* 테스트 메뉴 2열 / 문제는 왼쪽, 답은 오른쪽 */
+  .game-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .game-menu .card { margin: 0; min-height: 120px; }
+  #app:has(#gameLives) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; align-content: start; }
+  #app:has(#gameLives) > * { grid-column: 2; }
+  #app:has(#gameLives) > .row, #app:has(#gameLives) > .game-lives, #app:has(#gameLives) > .progress-bar,
+  #app:has(#gameLives) > .game-lives + .sub { grid-column: 1 / -1; }
+  #app:has(#gameLives) > .card { grid-column: 1; grid-row: 5 / span 5; min-height: 280px; display: flex; flex-direction: column; justify-content: center; }
+  #app:has(#gameLives) > .row { grid-row: 1; }
+  #app:has(#gameLives) > .game-lives { grid-row: 2; }
+  #app:has(#gameLives) > .game-lives + .sub { grid-row: 3; }
+  #app:has(#gameLives) > .progress-bar { grid-row: 4; }
+  #app:has(#gameLives) > :is(.choices, .spell-answer, .sent-answer) { grid-row: 5; }
+  #app:has(#gameLives) > :is(.letters, .sent-tokens) { grid-row: 6; }
+  #app:has(#gameLives) > .grid2 { grid-row: 7; }
+  #app:has(#gameLives) > #after { grid-row: 8; }
+  .choices, #app:has(#gameLives) > .spell-answer, #app:has(#gameLives) > .sent-answer { margin-top: 0; }
+
+  /* 캘린더 */
+  #app:has(.cal-stats) { max-width: 760px; }
+  .cal-cell { aspect-ratio: 1 / .6; }
+
+  /* 점프점프 아이스 */
+  #ice { max-width: none; }
+  .ice-prompt, .ice-msg { max-width: 640px; margin: 0 auto; }
+  #iceTiles .tile-text, #iceTiles.six .tile-text { font-size: 22px; }
+  #iceTiles .tile-text.ko, #iceTiles.six .tile-text.ko { font-size: 19px; }
+}
