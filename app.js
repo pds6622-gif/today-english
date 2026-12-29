@@ -2,7 +2,7 @@
 // 단어 데이터: words.js (WORD_DATA.E = 초등, WORD_DATA.M = 중등, WORD_DATA.H = 고등)
 // 사용자 데이터: localStorage (설정, 과정별 seq 순서, 과정별 DAY, 내 단어장)
 
-const APP_VERSION = "1.6";
+const APP_VERSION = "1.8";
 const COURSES = { E: "초등(800)", M: "중등(1800)", H: "고등(2000)" };
 let currentTab = "list";
 let G = null;          // 진행 중인 게임
@@ -977,9 +977,9 @@ function renderGames() {
       ${GAMES.map(g => {
         const passed = isPassed(g.type, d), f = p.failTypes[g.type] || 0;
         return `
-        <button class="card ${passed ? "passed" : ""}" style="width:100%" onclick="${passed ? "toast('이미 PASS한 테스트예요 👍')" : `startGame('${g.type}', 'today')`}">
+        <button class="card ${passed ? "passed" : ""}" style="width:100%" onclick="startGame('${g.type}', 'today')">
           <div class="gi">${g.icon}</div>
-          <div style="flex:1"><div class="gt">${g.title}</div><div class="gd">${passed ? "PASS 완료 · 다시 풀지 않아도 돼요" : g.desc}</div></div>
+          <div style="flex:1"><div class="gt">${g.title}</div><div class="gd">${passed ? "PASS 완료 · 눌러서 다시 풀 수 있어요" : g.desc}</div></div>
           ${passed ? PASS_IMG : f ? `<span class="warn-badge">⚠️<small>실패 ${f}</small></span>` : ""}
         </button>`;
       }).join("")}
@@ -1057,16 +1057,17 @@ function choicePoolFor(source) {
 function startGame(type, source, customList) {
   if (source === "today" && !customList) {
     const d = currentDay();
-    if (isPassed(type, d)) { toast("이미 PASS한 테스트예요 👍"); go("games"); return; }
-    if (!testsOpen(d)) { toast("오늘학습을 먼저 끝내요"); go(listDone(d) ? "study" : "list"); return; }
+    if (!testsOpen(d) && !isDayDone(d)) { toast("오늘학습을 먼저 끝내요"); go(listDone(d) ? "study" : "list"); return; }
   }
   stopSpeak();
   let pool = customList || (source === "mine" ? myWords.map(findWord).filter(Boolean) : todaySet().all.map(x => x.w));
   const usable = pool.filter(w => usableFor(type, w));
   if (!usable.length) { toast("이 테스트에 쓸 수 있는 단어가 없어요"); return; }
   const g = GAMES.find(x => x.type === type);
+  const isToday = source === "today" && !customList;
+  const retake = isToday && isPassed(type, currentDay());   // v1.8 이미 PASS한 테스트를 다시 풀기: PASS·실패 기록을 바꾸지 않음
   G = { type, source, title: g.icon + " " + g.title, list: shuffle(usable).slice(0, GAME_SIZE), idx: 0, score: 0, wrong: [], answered: false,
-        official: source === "today" && !customList, day: currentDay(),     // 오늘 테스트 전체 문제로 푼 경우만 PASS 기록
+        official: isToday && !retake, retake, day: currentDay(),     // 오늘 테스트 전체 문제로 푼 경우만 PASS 기록 (이미 PASS면 연습)
         lives: ICE_LIVES, over: false, finished: false, hintsLeft: settings.hints };
   if (type === "ice") {
     // 앞 절반은 영어→뜻(한글), 뒤 절반은 뜻→영어 로 정한 뒤 순서를 섞음 (10문제면 5+5)
@@ -1075,8 +1076,23 @@ function startGame(type, source, customList) {
     G.list = items.map(x => x.w);
     G.modes = items.map(x => x.mode);
   }
+  beginGame();
+}
+// v1.8 오답 풀기: PASS한 뒤 틀린 문제만 모아서 추가로 진행. ❤️ 감소·실패 없음, 또 틀리면 맨 뒤에 다시 나옴
+function startReview() {
+  if (!G || G.over || G.review || !G.wrong.length) return;
+  stopSpeak();
+  const items = shuffle(G.wrong.map((w, i) => ({ w, mode: (G.wrongModes || [])[i] })));
+  G = { type: G.type, source: G.source, title: G.title, list: items.map(x => x.w), modes: items.map(x => x.mode),
+        idx: 0, score: 0, wrong: G.wrong.slice(), answered: false, review: true, official: false, retake: false, day: G.day,
+        lives: ICE_LIVES, over: false, finished: false, hintsLeft: settings.hints };
+  beginGame();
+}
+function beginGame() {
+  const type = G.type;
   document.getElementById("dayNav").classList.add("hidden");
   updateStepBar();
+  window.scrollTo(0, 0);
   loadIceSounds();                 // 정답/오답 효과음 파일 (sounds 폴더)
   unlockIceSounds();               // 휴대폰: 버튼을 누른 순간에 소리 준비
   if (type === "ice") { openIce(); return; }
@@ -1090,11 +1106,12 @@ function gameHeader() {
       <b>${G.title}</b>
       <span class="sub">${G.idx + 1} / ${G.list.length} · 맞힘 ${G.score}</span>
     </div>
-    <div class="game-lives" id="gameLives">${livesHtml()}</div>
+    <div class="game-lives" id="gameLives">${G.review ? REVIEW_BADGE : livesHtml()}</div>
     ${G.official && progOf(G.day).fails ? `<div class="center sub" style="margin:-6px 0 8px">⚠️ 오늘 실패 ${progOf(G.day).fails} / ${settings.failLimit}</div>` : ""}
     <div class="progress-bar"><div style="width:${pct}%"></div></div>`;
 }
 
+const REVIEW_BADGE = '<b class="review-badge">📝 오답 풀기</b>';
 function livesHtml() {
   return Array.from({ length: ICE_LIVES }, (_, i) => `<span class="${i < G.lives ? "" : "lost"}">❤️</span>`).join("");
 }
@@ -1239,9 +1256,11 @@ function sentReset() { if (!G.answered) { G.sent.picked = []; drawSentence(); } 
 
 function finishQuestion(ok) {
   const w = G.list[G.idx];
-  if (ok) G.score++; else G.wrong.push(w);
-  // 틀리면 ❤️ 1개 감소, 모두 잃으면 실패
-  if (!ok) {
+  if (ok) G.score++;
+  else if (G.review) G.list.push(w);      // 오답 풀기에서 또 틀리면 맨 뒤에 다시
+  else G.wrong.push(w);
+  // 틀리면 ❤️ 1개 감소, 모두 잃으면 실패 (오답 풀기는 감소 없음)
+  if (!ok && !G.review) {
     G.lives--;
     const box = document.getElementById("gameLives");
     if (box) { box.innerHTML = livesHtml(); box.classList.remove("hit"); void box.offsetWidth; box.classList.add("hit"); }
@@ -1268,12 +1287,14 @@ function finishQuestion(ok) {
   document.getElementById("after").innerHTML = dead
     ? `<div class="feedback bad">💔 ❤️를 모두 잃었어요</div>
        ${answerHtml}
-       ${G.official ? failInfoHtml(locked, G.day) : ""}
+       ${G.official ? failInfoHtml(locked, G.day) : retakeFailHtml()}
        ${failButtonsHtml()}`
-    : `<div class="feedback ${ok ? "ok" : "bad"}">${ok ? "정답! 🎉" : `아쉬워요 😅 (❤️ ${G.lives}개 남음)`}</div>
+    : `<div class="feedback ${ok ? "ok" : "bad"}">${ok ? "정답! 🎉" : G.review ? "아쉬워요 😅 뒤에서 한 번 더 나와요" : `아쉬워요 😅 (❤️ ${G.lives}개 남음)`}</div>
        ${answerHtml}
        <button class="btn" onclick="nextQuestion()">${last ? "결과 보기" : "다음 ▶"}</button>`;
 }
+// 이미 PASS한 테스트를 다시 풀다 실패: 기록은 그대로
+function retakeFailHtml() { return G.retake ? '<div class="fail-box">👍 이미 PASS한 기록은 그대로예요</div>' : ""; }
 // 실패 후 버튼: 잠겼으면 오늘학습으로, 아니면 결과 보기 / 다시 도전
 function failButtonsHtml() {
   if (G.locked) return `<button class="btn" onclick="relearn()">② 오늘학습 다시 하기</button>`;
@@ -1291,6 +1312,7 @@ function nextQuestion() {
 
 function renderResult() {
   G.finished = true;
+  if (G.review) { renderReviewResult(); return; }
   const total = G.list.length, pct = G.score / total;
   let msg = pct === 1 ? "완벽해요! 🏆" : pct >= 0.7 ? "아주 잘했어요! 👏" : pct >= 0.4 ? "좋아요, 조금만 더! 💪" : "다시 도전해 봐요! 🌱";
   if (G.over) msg = G.type === "ice" ? "풍덩! ❤️를 모두 잃었어요 🥶" : "❤️를 모두 잃었어요 💔";
@@ -1308,7 +1330,8 @@ function renderResult() {
     } else {
       passHtml = failInfoHtml(!!G.locked, G.day);
     }
-  }
+  } else if (G.retake) passHtml = passed ? `<div class="pass-big">${PASS_IMG}</div>` : retakeFailHtml();
+  const todo = passed && G.wrong.length;   // PASS했지만 오답이 있음 → 오답 풀기로 이어짐
   updateDayNav();
   $app().innerHTML = `
     <div class="card center">
@@ -1316,25 +1339,36 @@ function renderResult() {
       <div class="big-emoji">${pct === 1 ? "🏆" : pct >= 0.7 ? "🥳" : "🙂"}</div>
       <div class="word-title">${G.score} / ${total}</div>
       <div style="font-size:18px;font-weight:700;margin-top:6px">${msg}</div>
+      ${todo ? `<div class="sub" style="margin:10px 0">틀린 ${G.wrong.length}문제만 한 번 더 풀고 마무리해요</div>
+        <button class="btn" onclick="startReview()">📝 오답 ${G.wrong.length}문제 풀기 ▶</button>` : ""}
     </div>
     ${G.wrong.length ? `<div class="section-title">틀린 단어</div>` + G.wrong.map(w => wordRow(w)).join("") +
       `<button class="btn orange" style="margin-top:6px" onclick="addWrongToMine()">⭐ 틀린 것 내단어장에 등록 (${G.wrong.length}개)</button>` : ""}
-    ${resultButtonsHtml(passed)}`;
+    ${todo ? "" : resultButtonsHtml(passed)}`;
+}
+// v1.8 오답 풀기를 마친 화면
+function renderReviewResult() {
+  updateDayNav();
+  playSound("fanfare");
+  $app().innerHTML = `
+    <div class="card center">
+      <div class="big-emoji">💯</div>
+      <div class="word-title">오답 풀기 완료!</div>
+      <div style="font-size:18px;font-weight:700;margin-top:6px">틀렸던 ${G.wrong.length}문제를 모두 맞혔어요 👏</div>
+    </div>
+    <div class="section-title">다시 푼 단어</div>
+    ${G.wrong.map(w => wordRow(w)).join("")}
+    <button class="btn orange" style="margin-top:6px" onclick="addWrongToMine()">⭐ 틀린 것 내단어장에 등록 (${G.wrong.length}개)</button>
+    ${resultButtonsHtml(true)}`;
 }
 // 결과 화면 버튼
-// - 오늘 테스트 PASS: 다시 풀지 않음 → 목록으로만
-// - 오늘 테스트 실패: 잠겼으면 오늘학습으로, 아니면 다시 도전
-// - 연습(내단어장·틀린 것 다시): 기존처럼
+// - 실패: 잠겼으면 오늘학습으로, 아니면 다시 도전 (오답 풀기 없음)
+// - 끝까지 풀었으면: 목록으로 / 한 번 더
 function resultButtonsHtml(passed) {
-  const back = `<button class="btn gray" onclick="go('${G.source === "mine" ? "mine" : "games"}')">목록으로</button>`;
-  if (G.official) {
-    if (passed) return `<div style="margin-top:12px"><button class="btn" onclick="go('games')">테스트 목록으로</button></div>`;
-    if (G.locked) return `<div style="margin-top:12px"><button class="btn" onclick="relearn()">② 오늘학습 다시 하기</button></div>`;
-    return `<div class="grid2" style="margin-top:12px">${back}<button class="btn" onclick="startGame('${G.type}', 'today')">다시 도전</button></div>`;
-  }
-  return `<div class="grid2" style="margin-top:12px">${back}
-      ${G.wrong.length ? `<button class="btn" onclick="startGame('${G.type}', '${G.source}', G.wrong)">틀린 것 다시</button>`
-                       : `<button class="btn" onclick="startGame('${G.type}', '${G.source}')">한 번 더</button>`}
+  if (G.locked) return `<div style="margin-top:12px"><button class="btn" onclick="relearn()">② 오늘학습 다시 하기</button></div>`;
+  return `<div class="grid2" style="margin-top:12px">
+      <button class="btn gray" onclick="go('${G.source === "mine" ? "mine" : "games"}')">목록으로</button>
+      <button class="btn" onclick="startGame('${G.type}', '${G.source}')">${passed ? "한 번 더" : "다시 도전"}</button>
     </div>`;
 }
 

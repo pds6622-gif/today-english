@@ -50,9 +50,25 @@
   <script src="ice.js"></script>
   <script src="app.js"></script>
   <script>
-    // 인터넷 주소(GitHub Pages 등)로 열었을 때만 오프라인 저장 기능 사용
+    // 인터넷 주소(GitHub Pages 등)로 열었을 때만: 오프라인 저장 + 자동 업데이트
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+      const sw = navigator.serviceWorker;
+      const hadOld = !!sw.controller;      // 처음 설치할 때는 새로고침하지 않음
+      let ready = false, touched = false;
+      // 새 버전이 준비되면 새로고침. 테스트·말하기 중이거나 화면을 쓰는 중이면 미뤘다가 앱을 내려놓을 때 적용
+      const applyUpdate = () => {
+        if (!ready || G || recog || (touched && !document.hidden)) return;
+        ready = false;
+        location.reload();
+      };
+      document.addEventListener("pointerdown", () => { touched = true; }, { once: true, capture: true });
+      sw.addEventListener("controllerchange", () => { if (hadOld) { ready = true; applyUpdate(); } });
+      sw.register("sw.js", { updateViaCache: "none" }).then(reg => {
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) applyUpdate();
+          else reg.update().catch(() => {});      // 앱으로 돌아올 때마다 새 버전 확인
+        });
+      }).catch(() => {});
     }
   </script>
 </body>

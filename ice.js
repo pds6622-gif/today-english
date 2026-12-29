@@ -122,7 +122,7 @@ function closeIce(toMenu) {
 
 function updateIceHud() {
   document.getElementById("iceScore").textContent = G.points;
-  document.getElementById("iceLives").innerHTML =
+  document.getElementById("iceLives").innerHTML = G.review ? REVIEW_BADGE :
     Array.from({ length: ICE_LIVES }, (_, i) => `<span class="${i < G.lives ? "" : "lost"}">❤️</span>`).join("");
   document.getElementById("iceSteps").innerHTML =
     G.list.map((_, i) => `<i class="${i < G.idx ? "done" : i === G.idx ? "now" : ""}"></i>`).join("");
@@ -202,7 +202,9 @@ async function iceStep(tile) {
     await advance(tile);
     nextIce();
   } else {
-    G.wrong.push(w);
+    const mode = (G.modes && G.modes[G.idx]) || "meaning";
+    if (G.review) { G.list.push(w); G.modes.push(mode); }      // 오답 풀기에서 또 틀리면 맨 뒤에 다시
+    else { G.wrong.push(w); (G.wrongModes = G.wrongModes || []).push(mode); }   // 틀린 문제와 문제 방향 기억
     tile.classList.add("crack");
     playIce("wrong");                              // 얼음 깨짐 ~ 풍덩
     await wait(450);
@@ -210,7 +212,7 @@ async function iceStep(tile) {
     tile.classList.add("break");
     await fallIntoWater(tile);
     if (!ICE) return;
-    G.lives--;
+    if (!G.review) G.lives--;                      // 오답 풀기는 ❤️ 감소 없음
     updateIceHud();
     // 정답 얼음 보여주기
     const right = document.querySelector(`#iceTiles .tile[data-id="${w.id}"]`);
@@ -403,7 +405,7 @@ function gameOver() {
       <div class="big-emoji">🥶</div>
       <div class="over-title">풍덩! ❤️를 모두 잃었어요</div>
       <div class="sub" style="color:#dbe8ff">${G.idx + 1}번째 얼음까지 왔어요 · 점수 ${G.points}점</div>
-      ${G.official ? failInfoHtml(locked, G.day) : ""}
+      ${G.official ? failInfoHtml(locked, G.day) : retakeFailHtml()}
       <div style="margin-top:14px">
         ${locked ? `<button class="btn" onclick="relearn()">② 오늘학습 다시 하기</button>`
         : `<div class="grid2">
