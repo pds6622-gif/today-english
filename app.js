@@ -2,7 +2,7 @@
 // 단어 데이터: words.js (WORD_DATA.E = 초등, WORD_DATA.M = 중등, WORD_DATA.H = 고등)
 // 사용자 데이터: localStorage (설정, 과정별 seq 순서, 과정별 DAY, 내 단어장)
 
-const APP_VERSION = "1.8";
+const APP_VERSION = "1.8.1";
 const COURSES = { E: "초등(800)", M: "중등(1800)", H: "고등(2000)" };
 let currentTab = "list";
 let G = null;          // 진행 중인 게임
@@ -639,9 +639,81 @@ function similarity(a, b) {
 }
 // 카드의 핵심 단어(예문 속 형태)를 말했는지
 function keyWordOf(w) { const b = blankOf(w); return b ? normSentence(b.answer) : ""; }
-function saidKeyWord(text, w) {
-  const k = keyWordOf(w);
-  return !k || (" " + normSentence(text) + " ").includes(" " + k + " ");
+// ---------- 말하기 판정 보정 (v1.8.1) ----------
+// 음성 인식이 발음은 맞는데 다르게 적는 경우를 바로잡음: 숫자(10=ten), 발음이 같은 단어(see=sea), 철자가 거의 같은 단어
+const SAME_SOUND = `add=ad be=bee buy=by=bye dialogue=dialog die=dye do=due=dew eye=i flower=flour for=four=fore in=inn know=no
+  mail=male meat=meet or=oar=ore right=write sale=sail sea=see sell=cell so=sew=sow some=sum son=sun tail=tale to=too=two
+  wait=weight way=weigh wear=where=ware weather=whether week=weak fair=fare fairy=ferry flea=flee hole=whole peace=piece
+  principal=principle roll=role root=route sight=site=cite sore=soar stair=stare steal=steel toe=tow ate=eight one=won
+  hour=our hear=here their=there=they're your=you're its=it's whose=who's new=knew night=knight red=read blue=blew
+  bear=bare break=brake pair=pear=pare plane=plain rain=reign=rein road=rode=rowed rose=rows sent=cent=scent threw=through
+  waste=waist which=witch would=wood allowed=aloud ant=aunt ball=bawl base=bass beach=beech been=bin berry=bury board=bored
+  ceiling=sealing cereal=serial check=cheque=czech clothes=close coarse=course cue=queue dear=deer fourth=forth great=grate
+  guest=guessed hair=hare hall=haul heal=heel he'll=heel hi=high him=hymn idle=idol lead=led lesson=lessen loan=lone made=maid
+  main=mane missed=mist morning=mourning muscle=mussel none=nun past=passed patience=patients pause=paws pole=poll pour=poor=pore
+  pray=prey present=presents presence=presents prince=prints profit=prophet rap=wrap raise=rays seam=seem scene=seen side=sighed
+  sole=soul stake=steak stationary=stationery straight=strait suite=sweet sweet=suite team=teem throne=thrown tide=tied vain=vein
+  war=wore warn=worn wine=whine wrote=rote yolk=yoke bow=bough capital=capitol complement=compliment council=counsel
+  gray=grey tire=tyre meter=metre liter=litre ok=okay mr=mister dr=doctor tv=television cannot=can't pajamas=pyjamas
+  color=colour center=centre theater=theatre program=programme`;
+const SOUND_PAIRS = new Set();
+SAME_SOUND.split(/\s+/).forEach(g => { const a = g.split("="); a.forEach(x => a.forEach(y => SOUND_PAIRS.add(x + "=" + y))); });
+const NUM_1 = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
+const NUM_10 = "zero ten twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+const ORD = { one: "first", two: "second", three: "third", five: "fifth", eight: "eighth", nine: "ninth", twelve: "twelfth" };
+function numWords(n) {
+  if (n < 20) return NUM_1[n];
+  if (n < 100) return NUM_10[Math.floor(n / 10)] + (n % 10 ? " " + NUM_1[n % 10] : "");
+  if (n < 1000) return NUM_1[Math.floor(n / 100)] + " hundred" + (n % 100 ? " " + numWords(n % 100) : "");
+  if (n < 1000000 && n % 1000 === 0) return numWords(n / 1000) + " thousand";
+  if (n % 1000000 === 0 && n < 1e9) return numWords(n / 1000000) + " million";
+  return String(n);
+}
+// 숫자를 영어 단어로: 10 → ten, 3rd → third, $5 → five dollars, 7:00 → seven o'clock
+function speakNorm(t, clock) {
+  t = String(t || "").replace(/(\d),(?=\d{3})/g, "$1").replace(/\$(\d+)/g, "$1 dollars").replace(/(\d)%/g, "$1 percent");
+  t = t.replace(/\b(\d{1,2}):00\b/g, clock ? "$1 o'clock" : "$1");
+  t = t.replace(/\b(\d{1,2})(st|nd|rd|th)\b/gi, (_, n) => {
+    const a = numWords(Number(n)).split(" "), last = a.pop();
+    return [...a, ORD[last] || last.replace(/y$/, "ie") + "th"].join(" ");
+  });
+  return normSentence(t.replace(/\b\d{1,9}\b/g, n => numWords(Number(n))));
+}
+let vocabSet = null;
+function isVocab(x) {
+  if (!vocabSet) vocabSet = new Set(Object.values(BY_ID).map(w => w.word.toLowerCase()));
+  return vocabSet.has(x);
+}
+// 핵심 단어를 비슷하게 잘못 적은 것인지: 5글자 이상 1자, 8글자 이상 2자까지. 다른 영어 단어(horse ↔ house)면 인정 안 함
+function nearWord(heard, k, w) {
+  const base = w.word.toLowerCase();
+  if (heard === base || heard === k + "s" || heard + "s" === k) return true;     // 어미(s, ed 등)만 다르게 인식
+  if (k.length < 5 || isVocab(heard) || isVocab(heard.replace(/(s|es|ed|ing)$/, ""))) return false;
+  return editDistance(heard, k) <= (k.length >= 8 ? 2 : 1);
+}
+// 인식된 문장을 예문에 맞춰 보정. 예문의 다른 자리에 이미 쓰인 단어는 건드리지 않음 (to가 있다고 two를 말한 것으로 보지 않도록)
+// → { pct 유사도, key 핵심 단어를 말했는지 }
+function judgeSpeech(text, w) {
+  const clock = /o'clock/i.test(normSentence(w.example));
+  const goal = speakNorm(w.example, clock), k = speakNorm(keyWordOf(w), clock);
+  const heard = speakNorm(text, clock).split(" ").filter(Boolean);
+  const need = goal.split(" ");
+  const free = heard.map(() => true);
+  const miss = need.filter(x => { const i = heard.findIndex((h, j) => free[j] && h === x); if (i >= 0) free[i] = false; return i < 0; });
+  const fix = (x, same) => { const i = heard.findIndex((h, j) => free[j] && same(h)); if (i >= 0) { heard[i] = x; free[i] = false; } return i >= 0; };
+  const keys = k.split(" ");
+  miss.forEach(x => {
+    if (fix(x, h => SOUND_PAIRS.has(h + "=" + x))) return;
+    if (keys.length === 1 && x === k && fix(x, h => nearWord(h, k, w))) return;
+    // 붙여 쓰기·띄어쓰기만 다른 경우 (ice cream = icecream, every day = everyday)
+    for (let i = 0; i + 1 < heard.length; i++) if (free[i] && free[i + 1] && heard[i] + heard[i + 1] === x) {
+      heard.splice(i, 2, x); free.splice(i, 2, false); return;
+    }
+  });
+  let said = " " + heard.join(" ") + " ";
+  if (keys.length > 1 && !said.includes(" " + k + " ")) said = said.replace(" " + keys.join("") + " ", " " + k + " ");
+  // 핵심 단어가 예문에 여러 번 나올 수 있어 한 번 이상 들리면 인정
+  return { pct: similarity(said, goal), key: !k || said.includes(" " + k + " ") || said.includes(" " + k + "'s ") };   // 소유격(minister's)도 인정
 }
 // 이 카드의 최고 기록
 function spokenHtml(id) {
@@ -671,7 +743,7 @@ function toggleMic(id) {
     // 인식 후보 중 가장 비슷한 것으로 판정
     let best = { text: "", pct: 0, key: false };
     alts.forEach(a => {
-      const pct = similarity(a.transcript, w.example), key = saidKeyWord(a.transcript, w);
+      const { pct, key } = judgeSpeech(a.transcript, w);
       if ((key && !best.key) || (key === best.key && pct >= best.pct)) best = { text: a.transcript, pct, key };
     });
     showSpeakResult(w, best, d);
@@ -704,6 +776,7 @@ function showSpeakResult(w, best, d) {
       <div class="speak-pct ${ok ? "good" : "low"}">${best.pct}% ${ok ? "✓" : ""}</div>
       <div class="sub">인식: "${esc(best.text)}"</div>
       <div class="sub">${ok ? "잘했어요! 학습 완료 🎉"
+        : !best.key && best.pct >= SPEAK_PASS ? `유사도 ${SPEAK_PASS}%는 통과 👍 핵심 단어 <b>${esc(keyWordOf(w))}</b>만 또박또박 다시 말해 봐요`
         : !best.key ? `핵심 단어 <b>${esc(keyWordOf(w))}</b>가 안 들렸어요 · 다시 해 봐요`
         : `${SPEAK_PASS}% 이상이면 완료 · 다시 해 봐요`}</div>`;
   }

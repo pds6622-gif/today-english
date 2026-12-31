@@ -1,6 +1,6 @@
 // 하루영어 서비스 워커: 앱 파일을 기기에 저장해서 인터넷 없이도 실행
 // v1.8 자동 업데이트: 인터넷이 되면 새 파일을 먼저 받고, 안 되거나 느리면 저장된 파일로 실행
-const CACHE = "haru-english-v4";   // 앱을 고쳐 올릴 때마다 숫자를 올려요 (켜져 있는 앱도 새 버전을 알아챔)
+const CACHE = "haru-english-v5";   // 앱을 고쳐 올릴 때마다 숫자를 올려요 (켜져 있는 앱도 새 버전을 알아챔)
 const FILES = [
   "./", "index.html", "style.css", "ice.css", "landscape.css", "app.js", "ice.js", "words.js",
   "manifest.json", "pass.svg", "icon.ico", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
